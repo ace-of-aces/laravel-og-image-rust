@@ -1,27 +1,12 @@
-# {{description}}
+# Generate Open Graph images from HTML templates
 
-[![Latest version on crates.io](https://img.shields.io/crates/v/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
-[![Tests](https://img.shields.io/github/actions/workflow/status/{{owner}}/{{repository}}/ci.yml?branch=main&style=flat-square)](https://github.com/{{owner}}/{{repository}}/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md)
-[![Total downloads](https://img.shields.io/crates/d/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
+[Tests](https://github.com/spatie/laravel-og-image-rust/actions/workflows/ci.yml) · [MIT license](https://github.com/spatie/laravel-og-image-rust/blob/main/LICENSE.md)
 
-<!--delete-->
----
-Use this template to create a Rust package:
+Private application package. Generate content-hashed Open Graph images from HTML templates using local or remote Chrome through Browsershot, or Cloudflare Browser Run. Images are generated on the queue and streamed through the application, including when stored in object storage.
 
-1. Press the "Use this template" button to create a new repository with this skeleton's contents.
-2. Run `python3 configure.py` (Windows: `py -3 configure.py`) to replace the placeholders and remove the template-only files.
-3. Have fun creating your package.
-
-Requires Python 3.11+ for configuration and [Rust](https://rustup.rs/) 1.89+ for the library. See [SKELETON.md](SKELETON.md) for template maintenance and non-interactive use.
-
----
-<!--/delete-->
-{{description}}
+This repository and its documentation must remain private. The crate has `publish = false`.
 
 ## Support us
-
-[<img src="https://spatie.be/github-ad-image/{{repository}}.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/{{repository}})
 
 We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
 
@@ -29,28 +14,38 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.89 or newer. Once the crate is published:
-
-```sh
-cargo add {{crate_name}}
-```
-
-Before publication, use a path dependency from a neighboring application:
+Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a private Git dependency pinned to a reviewed revision, or a neighboring checkout:
 
 ```toml
 [dependencies]
-{{crate_name}} = { path = "../{{repository}}" }
+spatie-og-image = { path = "../laravel-og-image-rust" }
 ```
 
 ## Usage
 
 ```rust
-use {{crate_import}}::greet;
+use spatie_og_image::{Template, ImageOptions, Format};
 
-assert_eq!(greet("Freek"), "Hello, Freek!");
+let template = Template::new("<h1>A new article</h1>")
+    .options(ImageOptions {
+        width: 1200,
+        height: 630,
+        scale: 2,
+        format: Format::Png,
+        quality: None,
+    });
+
+let html = template.render()?;
+# assert!(html.contains("data-og-image"));
+# assert!(html.contains("<h1>A new article</h1>"));
+# Ok::<(), spatie_og_image::Error>(())
 ```
 
-See the [usage guide](https://github.com/{{owner}}/{{repository}}/blob/main/docs/usage.md).
+Place the rendered template in the page body. Call `OgImage::prepare(page_url, page_html, fallback_template)` in the page handler and return its `html`. A request with `?ogimage` gets just the styled template. Normal requests get social meta tags pointing to the package's image route.
+
+Register `OgImage` as a framework singleton and call `service.routes(router)`. The image route streams an existing file or queues one unique `GenerateOgImageJob`. While it is pending, the route sends an uncached redirect to your configured fallback image, or a 503 when none is configured. No fallback URL is built into the package.
+
+See [installation](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/installation-and-setup.md) for application registration and [usage](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/usage.md) for queued generation, capture settings, and safety limits.
 
 ## Testing
 
@@ -59,27 +54,27 @@ cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 ```
 
-See [all quality checks](https://github.com/{{owner}}/{{repository}}/blob/main/docs/testing.md). The README and Markdown guides are tested by rustdoc, including setup on hidden `# ` lines.
+See [all quality checks](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/testing.md). The README and Markdown guides are tested by rustdoc, including setup on hidden `# ` lines.
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/{{owner}}/{{repository}}/blob/main/CHANGELOG.md).
+See [CHANGELOG.md](https://github.com/spatie/laravel-og-image-rust/blob/main/CHANGELOG.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/{{owner}}/{{repository}}/blob/main/CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
+See [CONTRIBUTING.md](https://github.com/spatie/laravel-og-image-rust/blob/main/CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
 
 Using an AI coding agent? Load Apollo's [rust-best-practices skill](https://github.com/apollographql/skills/tree/main/skills/rust-best-practices) when writing or reviewing code in this package.
 
 ## Security Vulnerabilities
 
-Report vulnerabilities privately using the instructions in [SECURITY.md](https://github.com/{{owner}}/{{repository}}/blob/main/SECURITY.md).
+Report vulnerabilities privately using the instructions in [SECURITY.md](https://github.com/spatie/laravel-og-image-rust/blob/main/SECURITY.md).
 
 ## Credits
 
-- [{{author_name}}](https://github.com/{{author_username}})
-- [All contributors](https://github.com/{{owner}}/{{repository}}/graphs/contributors)
+- [Freek Van der Herten](https://github.com/freekmurze)
+- [All contributors](https://github.com/spatie/laravel-og-image-rust/graphs/contributors)
 
 ## License
 
-The MIT License (MIT). See [LICENSE.md](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md).
+The MIT License (MIT). See [LICENSE.md](https://github.com/spatie/laravel-og-image-rust/blob/main/LICENSE.md).

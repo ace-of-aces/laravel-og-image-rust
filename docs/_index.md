@@ -1,6 +1,6 @@
 ---
 title: v1
-slogan: {{description_quoted}}
-githubUrl: https://github.com/{{owner}}/{{repository}}
+slogan: "Generate Open Graph images from HTML templates"
+githubUrl: https://github.com/spatie/laravel-og-image-rust
 branch: main
 ---
