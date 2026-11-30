@@ -42,6 +42,13 @@ impl Format {
     }
 }
 
+impl std::str::FromStr for Format {
+    type Err = Error;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::parse(value)
+    }
+}
+
 /// Complete image settings. Dimensions are CSS pixels; output pixels include `scale`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageOptions {
@@ -94,6 +101,7 @@ impl ImageOptions {
 pub struct Template {
     html: String,
     options: Option<ImageOptions>,
+    url: Option<Url>,
 }
 
 impl Template {
@@ -102,7 +110,20 @@ impl Template {
         Self {
             html: html.into(),
             options: None,
+            url: None,
         }
+    }
+    /// Render a native framework view once, without recompiling its output as a template.
+    pub fn view(view: laravel::view::View) -> Result<Self, Error> {
+        Ok(Self::new(view.render()?.into_string()))
+    }
+    /// Reference an existing image without caching metadata or dispatching a capture.
+    pub fn url(url: &str) -> Result<Self, Error> {
+        Ok(Self {
+            html: String::new(),
+            options: None,
+            url: Some(http_url(url)?),
+        })
     }
     /// Override the complete capture settings.
     pub fn options(mut self, options: ImageOptions) -> Self {
@@ -111,6 +132,12 @@ impl Template {
     }
     /// Render an inert template, consumed by [`crate::OgImage::prepare`].
     pub fn render(&self) -> Result<String, Error> {
+        if let Some(url) = &self.url {
+            return Ok(format!(
+                "<template data-og-image data-og-url=\"{}\"></template>",
+                html_escape::encode_double_quoted_attribute(url.as_str())
+            ));
+        }
         let attrs = if let Some(o) = &self.options {
             o.validate()?;
             format!(
@@ -151,19 +178,30 @@ fn selector(value: &str) -> Result<Selector, Error> {
 
 pub(crate) fn with_fallback(html: &str, fallback: Option<&Template>) -> Result<String, Error> {
     if let Some(fallback) = fallback
-        && Html::parse_document(html)
-            .select(&selector("template[data-og-image]")?)
-            .next()
-            .is_none()
+        && !has_template(html)?
+        && let Some(index) = html.to_ascii_lowercase().rfind("</body>")
     {
         let template = fallback.render()?;
-        let index = html
-            .to_ascii_lowercase()
-            .rfind("</body>")
-            .unwrap_or(html.len());
         return Ok(format!("{}{template}{}", &html[..index], &html[index..]));
     }
     Ok(html.into())
+}
+
+pub(crate) fn has_template(html: &str) -> Result<bool, Error> {
+    Ok(Html::parse_document(html)
+        .select(&selector("template[data-og-image]")?)
+        .next()
+        .is_some())
+}
+
+pub(crate) fn direct_url(html: &str) -> Result<Option<Url>, Error> {
+    let document = Html::parse_document(html);
+    document
+        .select(&selector("template[data-og-image]")?)
+        .next()
+        .and_then(|element| element.value().attr("data-og-url"))
+        .map(http_url)
+        .transpose()
 }
 
 fn clean_document(html: &str) -> Result<Html, Error> {
@@ -225,13 +263,15 @@ pub(crate) fn extract(
     Ok(Some((element.inner_html(), o, head)))
 }
 
-pub(crate) fn preview(page_url: &Url, head: &str, content: &str, o: &ImageOptions) -> String {
-    format!(
-        "<!doctype html><html><head><base href=\"{}\">{head}<style>*,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}html,body{{width:{}px;height:{}px;overflow:hidden}}</style></head><body>{content}</body></html>",
-        html_escape::encode_double_quoted_attribute(page_url.as_str()),
-        o.width,
-        o.height
-    )
+pub(crate) fn preview(
+    page_url: &Url,
+    head: &str,
+    content: &str,
+    o: &ImageOptions,
+) -> Result<String, Error> {
+    Ok(laravel::view::view("og-image::screenshot", laravel::view::data! {
+        page_url => page_url.as_str(), head => head, content => content, width => o.width, height => o.height
+    }).render()?.into_string())
 }
 
 pub(crate) fn social_tags(html: &str, url: &str) -> Result<String, Error> {

@@ -1,4 +1,5 @@
 use crate::{Error, Format, GenerationMetadata, ImageOptions};
+use laravel::{http::client, time::ToSpan};
 use serde_json::json;
 use spatie_browsershot::Browsershot;
 use std::{fmt, sync::Arc, time::Duration};
@@ -46,7 +47,6 @@ impl BrowsershotCapture {
 pub struct CloudflareCapture {
     endpoint: Url,
     token: String,
-    client: reqwest::Client,
 }
 
 impl fmt::Debug for CloudflareCapture {
@@ -85,10 +85,6 @@ impl CloudflareCapture {
         Ok(Self {
             endpoint: crate::template::http_url(endpoint)?,
             token,
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(90))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
         })
     }
 
@@ -99,13 +95,15 @@ impl CloudflareCapture {
             screenshot["quality"] = quality.into();
         }
         let body = json!({"html": metadata.html, "viewport": {"width": o.width, "height": o.height, "deviceScaleFactor": o.scale}, "screenshotOptions": screenshot, "gotoOptions": {"waitUntil": "networkidle0"}});
-        let response = self
-            .client
-            .post(self.endpoint.clone())
-            .bearer_auth(&self.token)
+        let response = client::post(self.endpoint.as_str())
+            .token(&self.token)
+            .timeout(90.seconds())
+            .configure_transport(|transport| {
+                transport.redirect(client::reqwest::redirect::Policy::none())
+            })
             .json(&body)
-            .send()
-            .await?;
+            .await
+            .map_err(|error| Error::Framework(error.into()))?;
         let status = response.status();
         let retry_after = response
             .headers()
@@ -113,9 +111,9 @@ impl CloudflareCapture {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<u64>().ok());
         if status.is_success() {
-            return Ok(response.bytes().await?.to_vec());
+            return Ok(response.bytes().to_vec());
         }
-        let body = response.text().await?;
+        let body = response.text();
         let lower = body.to_ascii_lowercase();
         let code_2001 = serde_json::from_str::<serde_json::Value>(&body)
             .ok()

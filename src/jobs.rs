@@ -17,26 +17,32 @@ pub struct GenerateOgImageJob {
 #[job(name = "spatie.og-image.generate", queue = "og-images", retry_for = 1.days(), max_errors = 3, backoff = [60.seconds(), 10.minutes(), 1.hours()], timeout = 2.minutes())]
 impl GenerateOgImageJob {
     async fn handle(self, service: Inject<OgImage>, attempt: &Attempt) -> laravel::Result<()> {
+        self.run(&service, attempt).await
+    }
+
+    async fn failed(self) -> laravel::Result<()> {
+        self.release_pending().await
+    }
+}
+
+impl GenerateOgImageJob {
+    /// Execute generation with the standard release/retry policy from a custom native job.
+    pub async fn run(self, service: &OgImage, attempt: &Attempt) -> laravel::Result<()> {
         let result = service.generate(&self.filename).await;
         if release_retry(&result, attempt) {
             return Ok(());
         }
         match result {
             Ok(()) | Err(Error::NotFound) => {
-                self.release().await?;
+                self.release_pending().await?;
                 Ok(())
             }
             Err(error) => Err(error.into()),
         }
     }
 
-    async fn failed(self) -> laravel::Result<()> {
-        self.release().await
-    }
-}
-
-impl GenerateOgImageJob {
-    async fn release(&self) -> laravel::Result<()> {
+    /// Release uniqueness on terminal failure. Safe to call after an earlier release.
+    pub async fn release_pending(&self) -> laravel::Result<()> {
         cache::restore_lock(&OgImage::pending_key(&self.filename), &self.owner)?
             .release()
             .await?;

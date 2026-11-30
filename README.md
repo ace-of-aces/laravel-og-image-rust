@@ -2,9 +2,9 @@
 
 [Tests](https://github.com/spatie/laravel-og-image-rust/actions/workflows/ci.yml) · [MIT license](https://github.com/spatie/laravel-og-image-rust/blob/main/LICENSE.md)
 
-Private application package. Generate content-hashed Open Graph images from HTML templates using local or remote Chrome through Browsershot, or Cloudflare Browser Run. Images are generated on the queue and streamed through the application, including when stored in object storage.
+Generate content-hashed Open Graph images from HTML templates using local or remote Chrome through Browsershot, or Cloudflare Browser Run. Images are generated on the queue and streamed through the application, including when stored in object storage.
 
-This repository and its documentation must remain private. The crate has `publish = false`.
+Install this package from Git. It is not published to crates.io and has `publish = false`.
 
 ## Support us
 
@@ -14,11 +14,11 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a private Git dependency pinned to a reviewed revision, or a neighboring checkout:
+Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a Git dependency pinned to a reviewed revision, or a neighboring checkout:
 
 ```toml
 [dependencies]
-spatie-og-image = { path = "../laravel-og-image-rust" }
+spatie-laravel-og-image = { path = "../laravel-og-image-rust" }
 ```
 
 ## Usage
@@ -41,9 +41,11 @@ let html = template.render()?;
 # Ok::<(), spatie_og_image::Error>(())
 ```
 
-Place the rendered template in the page body. Call `OgImage::prepare(page_url, page_html, fallback_template)` in the page handler and return its `html`. A request with `?ogimage` gets just the styled template. Normal requests get social meta tags pointing to the package's image route.
+Place the rendered template in the page body. Add `RenderOgImage` to HTML page routes, or call `OgImage::prepare(page_url, page_html, fallback_template)` explicitly. A request with `?ogimage` gets just the styled template. Normal requests get social meta tags pointing to the package's image route. `Template::view` renders native framework views; `Template::url` references an existing image without capture.
 
-Register `OgImage` as a framework singleton and call `service.routes(router)`. The image route streams an existing file or queues one unique `GenerateOgImageJob`. While it is pending, the route sends an uncached redirect to your configured fallback image, or a 503 when none is configured. No fallback URL is built into the package.
+Install `service_provider(config, capture)` with `providers.add(...)`. It uses `spatie-laravel-package-tools` to register typed configuration, views, commands, the service singleton, and optional image routes. Application config and container bindings take precedence. The image route streams an existing file or queues one unique `GenerateOgImageJob`. While it is pending, it sends an uncached redirect to your configured fallback image, or a 503 when none is configured.
+
+The provider registers `og-image:generate <urls>...` and `og-image:clear`. Customize fallback, screenshot rendering, serving, and native job dispatch with the service hooks described in the guide.
 
 See [installation](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/installation-and-setup.md) for application registration and [usage](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/usage.md) for queued generation, capture settings, and safety limits.
 
@@ -72,6 +74,7 @@ Report vulnerabilities privately using the instructions in [SECURITY.md](https:/
 
 ## Credits
 
+- Based on [spatie/laravel-og-image](https://github.com/spatie/laravel-og-image).
 - [Freek Van der Herten](https://github.com/freekmurze)
 - [All contributors](https://github.com/spatie/laravel-og-image-rust/graphs/contributors)
 
