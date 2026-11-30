@@ -9,4 +9,4 @@ The package caches a rendering snapshot and its settings. A SHA-256 hash identif
 
 The image route never redirects to a storage backend. It streams a stored file, or schedules generation and returns an uncached fallback. Both generation job types use the same optional shared screenshot limiter.
 
-This package is private and cannot be published with Cargo. Continue with [installation](installation-and-setup.md) and [usage](usage.md).
+Install this package from Git; it is not published to crates.io. Continue with [installation](installation-and-setup.md) and [usage](usage.md).

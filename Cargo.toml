@@ -1,5 +1,5 @@
 [package]
-name = "spatie-og-image"
+name = "spatie-laravel-og-image"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
@@ -11,16 +11,21 @@ repository = "https://github.com/spatie/laravel-og-image-rust"
 readme = "README.md"
 keywords = ["spatie"]
 categories = ["development-tools"]
-include = ["/src/", "/tests/*.rs", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
+include = ["/src/", "/resources/", "/tests/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
+
+[lib]
+name = "spatie_og_image"
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja"] }
+spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f5a00d0986f79b9270a9269739f67baa942b23e1" }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
 spatie-browsershot = "=1.0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 scraper = { version = "0.29", default-features = false, features = ["errors", "deterministic"] }
 url = { version = "2", features = ["serde"] }
 tokio = { version = "1", features = ["rt", "time"] }

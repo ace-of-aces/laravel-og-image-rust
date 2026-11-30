@@ -30,6 +30,9 @@ fn app(service: &OgImage, directory: &tempfile::TempDir) -> Application {
         .with_services(move |services| {
             services.instance(instance);
         })
+        .with_views(|views, _| {
+            views.namespace("og-image", laravel::embed!("resources/views"));
+        })
         .with_routing(move |routing, _| {
             routing.web(move |router: &mut laravel::routing::Router| {
                 routes.routes(router);
