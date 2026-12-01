@@ -38,6 +38,9 @@ pub struct Config {
 
 impl Config {
     /// Configure the application URL with 1200 × 630 JPEGs at 2× scale.
+    ///
+    /// # Errors
+    /// Returns an error if `base_url` is not an absolute HTTP(S) URL without credentials.
     pub fn new(base_url: &str) -> Result<Self, Error> {
         Ok(Self {
             base_url: template::http_url(base_url)?,
@@ -48,8 +51,8 @@ impl Config {
             preview_parameter: "ogimage".into(),
             image: ImageOptions::default(),
             fallback_url: None,
-            max_age: Duration::from_secs(86400),
-            metadata_ttl: Duration::from_secs(86400),
+            max_age: Duration::from_hours(24),
+            metadata_ttl: Duration::from_hours(24),
             lock_timeout: Duration::from_secs(180),
             queue_connection: None,
             queue: None,
@@ -58,15 +61,19 @@ impl Config {
     }
 
     pub(crate) fn apply_env(&mut self, env: &Env) {
-        self.disk = env.get("OG_IMAGE_DISK").unwrap_or(self.disk.clone());
-        self.path = env.get("OG_IMAGE_PATH").unwrap_or(self.path.clone());
-        self.route_prefix = env
-            .get("OG_IMAGE_ROUTE_PREFIX")
-            .unwrap_or(self.route_prefix.clone());
+        if let Some(disk) = env.get("OG_IMAGE_DISK") {
+            self.disk = disk;
+        }
+        if let Some(path) = env.get("OG_IMAGE_PATH") {
+            self.path = path;
+        }
+        if let Some(prefix) = env.get("OG_IMAGE_ROUTE_PREFIX") {
+            self.route_prefix = prefix;
+        }
         self.register_routes = env.get("OG_IMAGE_ROUTES").unwrap_or(self.register_routes);
-        self.preview_parameter = env
-            .get("OG_IMAGE_PREVIEW_PARAMETER")
-            .unwrap_or(self.preview_parameter.clone());
+        if let Some(parameter) = env.get("OG_IMAGE_PREVIEW_PARAMETER") {
+            self.preview_parameter = parameter;
+        }
         self.image.width = env.get("OG_IMAGE_WIDTH").unwrap_or(self.image.width);
         self.image.height = env.get("OG_IMAGE_HEIGHT").unwrap_or(self.image.height);
         self.image.scale = env.get("OG_IMAGE_SCALE").unwrap_or(self.image.scale);

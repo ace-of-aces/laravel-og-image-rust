@@ -118,6 +118,8 @@ async fn cloudflare_limits_release_native_jobs_and_preserve_pending_lock(app: Ap
     let service = laravel::resolve::<OgImage>().await.unwrap();
     for (status, body, retry, seconds) in [
         (429, "rate limit exceeded", "73", 73),
+        (429, "rate limit exceeded", "0", 1),
+        (429, "rate limit exceeded", "invalid", 60),
         (400, "{\"errors\":[{\"code\":2001}]}", "", 60),
         (400, "time limit exceeded", "", 3600),
         (503, "unavailable", "", 60),
@@ -197,12 +199,94 @@ async fn invalid_provider_output_and_permanent_errors_never_populate_disk(_app: 
         let error = service.generate(&image.filename).await.unwrap_err();
         assert!(matches!(
             error,
-            Error::Provider { status: 401, .. } | Error::Image(_)
+            Error::Provider { status: 401 } | Error::Image(_) | Error::ImageEncoding { .. }
         ));
         assert!(!error.to_string().contains("fixture-token"));
         disk.assert_missing(&image.path).await;
         http.assert_sent_count(1);
     }
+}
+
+#[laravel::test(app = application)]
+async fn wrong_image_dimensions_report_expected_and_actual_sizes_without_storing(
+    _app: Application,
+) {
+    let disk = storage::fake("s3").unwrap();
+    let service = laravel::resolve::<OgImage>().await.unwrap();
+    let template = Template::new("<h1>Different size</h1>")
+        .options(ImageOptions {
+            width: 31,
+            height: 17,
+            ..config().image
+        })
+        .render()
+        .unwrap();
+    let image = service
+        .prepare("https://application.test/post", &template, None)
+        .await
+        .unwrap()
+        .image
+        .unwrap();
+    let http = client::fake()
+        .prevent_stray_requests()
+        .with("api.cloudflare.com/*", client::response().body(png()));
+
+    assert!(matches!(
+        service.generate(&image.filename).await.unwrap_err(),
+        Error::ImageDimensions {
+            expected: (62, 34),
+            actual: (46, 22)
+        }
+    ));
+    disk.assert_missing(&image.path).await;
+    http.assert_sent_count(1);
+}
+
+#[laravel::test(app = application)]
+async fn malformed_filenames_are_not_found_without_capture_or_dispatch(_app: Application) {
+    let http = client::fake().prevent_stray_requests();
+    let queue = queue::fake();
+    let service = laravel::resolve::<OgImage>().await.unwrap();
+    for filename in ["../image.png".to_owned(), format!("{}.gif", "a".repeat(64))] {
+        assert!(matches!(
+            service.metadata(&filename).await.unwrap_err(),
+            Error::NotFound
+        ));
+        assert!(matches!(
+            service.enqueue(&filename).await.unwrap_err(),
+            Error::NotFound
+        ));
+        assert!(matches!(
+            service.generate(&filename).await.unwrap_err(),
+            Error::NotFound
+        ));
+        assert_eq!(service.response(&filename).await.unwrap().status(), 404);
+    }
+    queue.assert_nothing_pushed();
+    http.assert_nothing_sent();
+}
+
+#[laravel::test(app = application)]
+async fn malformed_template_attributes_preserve_the_parsing_error(_app: Application) {
+    use std::error::Error as _;
+
+    let service = laravel::resolve::<OgImage>().await.unwrap();
+    let error = service
+        .prepare(
+            "https://application.test/post",
+            "<template data-og-image data-og-width='wide'>Card</template>",
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Attribute {
+            attribute: "data-og-width",
+            ..
+        }
+    ));
+    assert!(error.source().unwrap().is::<std::num::ParseIntError>());
 }
 
 #[laravel::test(app = application)]
@@ -365,11 +449,12 @@ async fn custom_native_job_is_dispatched_with_its_queue_and_connection_and_execu
 
 #[laravel::test(app = application)]
 async fn failed_dispatch_releases_uniqueness_and_custom_response_action_is_used(_app: Application) {
+    use laravel::axum::response::IntoResponse;
+
     let service = OgImage::new(config(), BrowsershotCapture::new())
         .unwrap()
         .dispatch_using(|_| async { Err(laravel::abort_with(503, "queue unavailable")) })
         .response_using(|_, _| async { Ok(laravel::axum::http::StatusCode::GONE.into_response()) });
-    use laravel::axum::response::IntoResponse;
     let image = image(&service).await;
     for _ in 0..2 {
         assert!(

@@ -4,6 +4,10 @@ All notable changes to `spatie-laravel-og-image` will be documented in this file
 
 ## Unreleased
 
+- Split capture backends and image options into focused modules, avoid copying complete snapshots into browser tasks, and enable pedantic Clippy with documented exceptions.
+- Preserve typed URL, numeric attribute, serialization, HTTP response, and image decoding errors. Image format and dimension mismatches use `ImageEncoding` and `ImageDimensions`; `Image` now contains `image::ImageError` instead of a string. `Provider` retains only `status` and no longer has a `message` field.
+- Return `NotFound` consistently for malformed image filenames, including unsupported extensions.
+- Document public failure contracts and organize setup and usage guides as task lists with tested examples.
 - Rename the Cargo package to `spatie-laravel-og-image`, retaining `spatie_og_image` imports.
 - Add a package-tools native provider with typed environment defaults, views, optional routes, and clear/generate commands.
 - Add native view templates, direct image URLs, opt-in HTML middleware, and replaceable fallback, rendering, serving and job-dispatch actions.

@@ -19,7 +19,7 @@ use laravel::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 use url::Url;
 
 /// Cached immutable rendering snapshot. Keep the cache private: templates may contain drafts.
@@ -59,12 +59,16 @@ pub struct PreparedPage {
 #[derive(Debug, Clone)]
 pub struct OgImage {
     pub(crate) config: Config,
-    capture: Arc<Capture>,
+    capture: Capture,
     pub(crate) hooks: Hooks,
 }
 
 impl OgImage {
     /// Validate configuration and select a capture backend.
+    ///
+    /// # Errors
+    /// Returns an error for invalid URLs, image settings, lifetimes, route prefix,
+    /// preview parameter, or storage path. No services are contacted.
     pub fn new(config: Config, capture: impl Into<Capture>) -> Result<Self, Error> {
         template::http_url(config.base_url.as_str())?;
         if let Some(url) = &config.fallback_url {
@@ -87,7 +91,7 @@ impl OgImage {
         }
         Ok(Self {
             config,
-            capture: Arc::new(capture.into()),
+            capture: capture.into(),
             hooks: Hooks::default(),
         })
     }
@@ -105,6 +109,10 @@ impl OgImage {
 
     /// Prepare trusted application HTML. The fallback template is used only if none is present.
     /// Call this only for successful HTML responses, not JSON, redirects, or streams.
+    ///
+    /// # Errors
+    /// Returns URL, template, rendering, hook, or cache errors. Malformed numeric
+    /// template attributes return [`Error::Attribute`] with the original parsing error.
     pub async fn prepare(
         &self,
         page_url: &str,
@@ -158,7 +166,7 @@ impl OgImage {
             Sha256::digest(
                 format!(
                     "og-image-v1\0{snapshot}\0{}",
-                    serde_json::to_string(&options).map_err(|e| Error::Invalid(e.to_string()))?
+                    serde_json::to_string(&options)?
                 )
                 .as_bytes()
             )
@@ -172,17 +180,17 @@ impl OgImage {
         let metadata = GenerationMetadata {
             page_url,
             preview_url,
-            html: snapshot.clone(),
+            html: snapshot,
             options,
         };
         cache::add(
-            &self.metadata_key(&filename),
+            &Self::metadata_key(&filename),
             &metadata,
             self.config.metadata_ttl,
         )
         .await?;
         let output = if preview {
-            snapshot
+            metadata.html
         } else {
             template::social_tags(&html, image.url.as_str())?
         };
@@ -193,13 +201,21 @@ impl OgImage {
     }
 
     /// Look up generation metadata. No capture or page fetch occurs.
+    ///
+    /// # Errors
+    /// Returns [`Error::NotFound`] for malformed filenames, or a cache error.
+    /// Missing or expired metadata returns `Ok(None)`.
     pub async fn metadata(&self, filename: &str) -> Result<Option<GenerationMetadata>, Error> {
-        self.image(filename)?;
-        Ok(cache::get(&self.metadata_key(filename)).await?)
+        template::filename_format(filename)?;
+        Ok(cache::get(&Self::metadata_key(filename)).await?)
     }
 
     /// Fetch a trusted page, discover its template, and generate its image now.
     /// Never pass arbitrary visitor-controlled URLs: page and browser fetches can reach private networks.
+    ///
+    /// # Errors
+    /// Returns an error for invalid URLs, failed page requests, missing templates,
+    /// or any failure from [`Self::prepare`] or [`Self::generate`].
     pub async fn generate_for_url(&self, page_url: &str) -> Result<Image, Error> {
         template::http_url(page_url)?;
         let response = laravel::http::client::get(page_url)
@@ -219,6 +235,11 @@ impl OgImage {
     }
 
     /// Generate a cached snapshot under a distributed lock. Existing images are never recaptured.
+    ///
+    /// # Errors
+    /// Returns [`Error::NotFound`] for invalid names or absent metadata,
+    /// [`Error::RetryAfter`] for lock contention or throttling, and capture,
+    /// image validation, cache, or storage errors without storing invalid images.
     pub async fn generate(&self, filename: &str) -> Result<(), Error> {
         let image = self.image(filename)?;
         let lock = cache::lock(
@@ -252,8 +273,11 @@ impl OgImage {
     }
 
     /// Queue at most one pending job per filename. Returns whether a job was dispatched.
+    ///
+    /// # Errors
+    /// Returns [`Error::NotFound`] for invalid names or absent metadata, or cache
+    /// and dispatch errors. Failed dispatch releases the pending lock.
     pub async fn enqueue(&self, filename: &str) -> Result<bool, Error> {
-        self.image(filename)?;
         if self.metadata(filename).await?.is_none() {
             return Err(Error::NotFound);
         }
@@ -286,6 +310,9 @@ impl OgImage {
 
     /// Stream an existing image from any framework disk, or enqueue and return an uncached fallback.
     /// Unknown or malformed names return 404 and never trigger a capture.
+    ///
+    /// # Errors
+    /// Returns errors from the response hook or [`Self::default_response`].
     pub async fn response(&self, filename: &str) -> Result<Response, Error> {
         if let Some(response) = &self.hooks.response {
             return response(self.clone(), filename.into()).await;
@@ -294,10 +321,13 @@ impl OgImage {
     }
 
     /// Default serving action, available to custom response hooks without recursion.
+    ///
+    /// # Errors
+    /// Returns storage, cache, dispatch, or HTTP response construction errors.
+    /// Missing images return an HTTP response rather than an error.
     pub async fn default_response(&self, filename: &str) -> Result<Response, Error> {
-        let image = match self.image(filename) {
-            Ok(image) => image,
-            Err(_) => return Ok(StatusCode::NOT_FOUND.into_response()),
+        let Ok(image) = self.image(filename) else {
+            return Ok(StatusCode::NOT_FOUND.into_response());
         };
         let disk = storage::disk(&self.config.disk)?;
         match disk.read_stream(&image.path).await {
@@ -316,8 +346,7 @@ impl OgImage {
                     .header(header::CACHE_CONTROL, cache_control)
                     .header(header::CONTENT_LENGTH, file.metadata.size)
                     .header("x-content-type-options", "nosniff")
-                    .body(Body::from_stream(file.stream))
-                    .map_err(|e| Error::Invalid(e.to_string()))?)
+                    .body(Body::from_stream(file.stream))?)
             }
             Err(error) if error.is::<storage::NotFound>() => {
                 if self.metadata(filename).await?.is_none() {
@@ -335,9 +364,7 @@ impl OgImage {
                 if let Some(url) = &self.config.fallback_url {
                     response = response.header(header::LOCATION, url.as_str());
                 }
-                Ok(response
-                    .body(Body::empty())
-                    .map_err(|e| Error::Invalid(e.to_string()))?)
+                Ok(response.body(Body::empty())?)
             }
             Err(error) => Err(error.into()),
         }
@@ -345,14 +372,10 @@ impl OgImage {
 
     fn image(&self, filename: &str) -> Result<Image, Error> {
         template::filename_format(filename)?;
-        let url = self
-            .config
-            .base_url
-            .join(&format!(
-                "{}/{filename}",
-                self.config.route_prefix.trim_end_matches('/')
-            ))
-            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let url = self.config.base_url.join(&format!(
+            "{}/{filename}",
+            self.config.route_prefix.trim_end_matches('/')
+        ))?;
         Ok(Image {
             filename: filename.into(),
             url,
@@ -360,7 +383,7 @@ impl OgImage {
         })
     }
 
-    fn metadata_key(&self, filename: &str) -> String {
+    fn metadata_key(filename: &str) -> String {
         format!("og-image:metadata:{filename}")
     }
     pub(crate) fn pending_key(filename: &str) -> String {

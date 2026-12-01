@@ -1,7 +1,7 @@
 use crate::OgImage;
 use laravel::{
     axum::{
-        body::{Body, to_bytes},
+        body::{Body, HttpBody, to_bytes},
         http::header,
     },
     http::{Middleware, Next, Request, Response},
@@ -21,7 +21,6 @@ impl Middleware for RenderOgImage {
         url.set_query(request.uri().query());
         url.set_fragment(None);
         let response = next.run(request).await;
-        use laravel::axum::body::HttpBody;
         if !response.status().is_success()
             || !response
                 .headers()

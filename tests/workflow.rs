@@ -103,7 +103,7 @@ fn fixture(
 }
 
 #[test]
-fn prepares_templates_previews_fallbacks_and_hashes_render_settings() {
+fn prepares_stable_previews_and_hashes_render_settings() {
     laravel::testing::__run(async {
         let service = service();
         let directory = tempfile::tempdir().unwrap();
@@ -128,35 +128,6 @@ fn prepares_templates_previews_fallbacks_and_hashes_render_settings() {
             assert!(metadata.preview_url.as_str().contains("draft=7&ogimage="));
             assert!(metadata.html.contains("<h1>Escaped &amp; safe</h1>"));
             assert!(!metadata.html.contains("Ordinary page"));
-            let mut defaults = config();
-            defaults.image.quality = Some(81);
-            let configured = OgImage::new(defaults, BrowsershotCapture::new()).unwrap();
-            let options = ImageOptions {
-                width: 873,
-                height: 419,
-                scale: 1,
-                format: Format::Png,
-                quality: None,
-            };
-            let custom = Template::new("<h1>Lossless override</h1>")
-                .options(options.clone())
-                .render()
-                .unwrap();
-            let overridden = configured
-                .prepare("http://application.test/custom", &custom, None)
-                .await
-                .unwrap()
-                .image
-                .unwrap();
-            assert_eq!(
-                configured
-                    .metadata(&overridden.filename)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .options,
-                options
-            );
             let preview = service
                 .prepare(
                     "http://application.test/post?draft=7&ogimage",
@@ -192,6 +163,58 @@ fn prepares_templates_previews_fallbacks_and_hashes_render_settings() {
                     image.filename
                 );
             }
+        })
+        .await;
+    });
+}
+
+#[test]
+fn template_options_replace_all_defaults_including_quality() {
+    laravel::testing::__run(async {
+        let mut defaults = config();
+        defaults.image.quality = Some(81);
+        let service = OgImage::new(defaults, BrowsershotCapture::new()).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let app = app(&service, &directory);
+        app.scope(async || {
+            let options = ImageOptions {
+                width: 873,
+                height: 419,
+                scale: 1,
+                format: Format::Png,
+                quality: None,
+            };
+            let custom = Template::new("<h1>Lossless override</h1>")
+                .options(options)
+                .render()
+                .unwrap();
+            let image = service
+                .prepare("http://application.test/custom", &custom, None)
+                .await
+                .unwrap()
+                .image
+                .unwrap();
+            assert_eq!(
+                service
+                    .metadata(&image.filename)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .options,
+                options
+            );
+        })
+        .await;
+    });
+}
+
+#[test]
+fn fallback_templates_can_be_rediscovered_and_previewed() {
+    laravel::testing::__run(async {
+        let service = service();
+        let directory = tempfile::tempdir().unwrap();
+        let app = app(&service, &directory);
+        app.scope(async || {
             let plain = "<html><head></head><body>No template</body></html>";
             assert!(
                 service
@@ -472,7 +495,13 @@ fn rejects_provider_errors_and_invalid_images_without_storing_them() {
                     .unwrap();
                 let error = service.generate(&image.filename).await.unwrap_err();
                 assert!(
-                    matches!(error, Error::Provider { status: 401, .. } | Error::Image(_)),
+                    matches!(
+                        error,
+                        Error::Provider { status: 401 }
+                            | Error::Image(_)
+                            | Error::ImageEncoding { .. }
+                            | Error::ImageDimensions { .. }
+                    ),
                     "{error:?}"
                 );
                 assert!(!error.to_string().contains("secret"));
@@ -520,6 +549,10 @@ fn unknown_metadata_expiry_and_default_fallback_are_uncached() {
 
 #[test]
 #[ignore = "requires OG_IMAGE_CHROME pointing to local Chrome"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one real-browser smoke test covers capture, storage and serving in each encoding"
+)]
 fn captures_real_chrome_in_all_formats_and_streams_storage() {
     let chrome = std::env::var("OG_IMAGE_CHROME").expect("set OG_IMAGE_CHROME to local Chrome");
     laravel::testing::__run(async {

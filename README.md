@@ -14,7 +14,9 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a Git dependency pinned to a reviewed revision, or a neighboring checkout:
+- Use Rust 1.99 or newer and `laravel-rust =0.1.0`.
+- Install Chrome for local capture, or use remote Chrome or Cloudflare.
+- Pin a Git dependency to a reviewed revision, or use a neighboring checkout:
 
 ```toml
 [dependencies]
@@ -22,6 +24,9 @@ spatie-laravel-og-image = { path = "../laravel-og-image-rust" }
 ```
 
 ## Usage
+
+1. Register `service_provider(config, capture)` with `providers.add(...)`. See the [setup example](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/installation-and-setup.md).
+2. Render a template and put it in the page body:
 
 ```rust
 use spatie_og_image::{Template, ImageOptions, Format};
@@ -41,13 +46,23 @@ let html = template.render()?;
 # Ok::<(), spatie_og_image::Error>(())
 ```
 
-Place the rendered template in the page body. Add `RenderOgImage` to HTML page routes, or call `OgImage::prepare(page_url, page_html, fallback_template)` explicitly. A request with `?ogimage` gets just the styled template. Normal requests get social meta tags pointing to the package's image route. `Template::view` renders native framework views; `Template::url` references an existing image without capture.
+3. Add `RenderOgImage` to HTML page routes, or call `OgImage::prepare(page_url, page_html, fallback_template)` explicitly.
+4. Run an asynchronous queue worker consuming `og-images`, with a cache shared by web processes and workers.
 
-Install `service_provider(config, capture)` with `providers.add(...)`. It uses `spatie-laravel-package-tools` to register typed configuration, views, commands, the service singleton, and optional image routes. Application config and container bindings take precedence. The image route streams an existing file or queues one unique `GenerateOgImageJob`. While it is pending, it sends an uncached redirect to your configured fallback image, or a 503 when none is configured.
-
-The provider registers `og-image:generate <urls>...` and `og-image:clear`. Customize fallback, screenshot rendering, serving, and native job dispatch with the service hooks described in the guide.
+- Normal page requests get social meta tags pointing to the image route. Add `?ogimage` to preview the styled template.
+- `Template::view` renders a native framework view. `Template::url` references an existing image without capture.
+- The package-tools provider registers typed configuration, views, commands, the service singleton, and optional image routes. Application config and container bindings take precedence.
+- The image route streams an existing file or queues one unique `GenerateOgImageJob`. Pending captures return an uncached redirect to the fallback image, or a 503 if none is configured.
+- Use `og-image:generate <urls>...` to generate ahead of time and `og-image:clear` to delete generated files.
 
 See [installation](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/installation-and-setup.md) for application registration and [usage](https://github.com/spatie/laravel-og-image-rust/blob/main/docs/usage.md) for queued generation, capture settings, and safety limits.
+
+## Errors
+
+- Fallible operations return `Result<_, spatie_og_image::Error>`.
+- Match `RetryAfter` to reschedule generation, and `NotFound` for invalid image names or missing generation metadata.
+- Match `ImageEncoding` or `ImageDimensions` for a provider response that does not match the requested settings. `Image` retains the decoder error for corrupt images.
+- URL and numeric attribute errors retain their original causes. Provider errors expose only the HTTP status, not response bodies that could contain credentials or private HTML.
 
 ## Testing
 
