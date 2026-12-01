@@ -5,14 +5,19 @@ weight: 3
 
 - Use Rust 1.99+, `laravel-rust =0.1.0`, and the framework's Tokio runtime.
 - Install Chrome for local capture. Remote CDP and Cloudflare capture do not need a local browser.
+- Enable Laravel's `minijinja` feature in your application for the bundled `.html` screenshot view. The package does not choose a view engine; raw HTML capture and a custom `render_using` action can use another engine.
 
-Install version 0.1.0 from crates.io:
+Install version 0.1.1 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-og-image = "0.1.0"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
+spatie-laravel-og-image = "0.1.1"
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja"] }
 ```
+
+## Upgrading from 0.1.0
+
+Version 0.1.1 no longer enables MiniJinja transitively. Enable Laravel's `minijinja` feature explicitly for the bundled `.html` screenshot view, as shown above. Raw HTML capture and custom rendering actions remain available without it.
 
 Install the native provider once during application setup:
 
@@ -43,6 +48,43 @@ let application = Application::configure()
 - Add `.middleware(RenderOgImage)` to HTML page routes. It rewrites successful UTF-8 HTML responses with a known body size up to 8 MiB.
 - Middleware skips JSON, redirects, streams and encoded responses. It drops stale length and validator headers after rewriting and uses `Config::base_url`, never the incoming Host header.
 - Alternatively, call `prepare` explicitly for successful HTML page responses.
+
+## Application-owned image routes
+
+The public `serve_og_image` handler works with Laravel's handler-based URL generation, including the provider's default route:
+
+```rust,no_run
+use laravel::prelude::route;
+
+# fn image_url(filename: &str) -> laravel::Result<String> {
+let url = route!(spatie_og_image::serve_og_image, filename)?;
+# Ok(url)
+# }
+```
+
+To own the route and its middleware, disable automatic registration and mount that same handler. Keep `route_prefix` equal to the mounted path prefix so URLs returned by `prepare` agree with your route. Keep this endpoint outside `RenderOgImage` middleware. Social crawlers need public access to any image you share.
+
+```rust
+use laravel::Application;
+use spatie_og_image::{BrowsershotCapture, Config, service_provider, serve_og_image};
+
+let mut config = Config::new("https://spatie.be")?;
+config.register_routes = false;
+config.route_prefix = "/social-images".into();
+
+let application = Application::configure()
+    .with_providers(move |providers| {
+        providers.add(service_provider(config, BrowsershotCapture::new()));
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            route.get("/social-images/{filename}", serve_og_image);
+        });
+    })
+    .create();
+# let _ = application;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Environment
 
