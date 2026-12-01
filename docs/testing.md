@@ -17,8 +17,8 @@ cargo package --list --locked --allow-dirty
 - Clippy enables both `all` and `pedantic`. Exceptions are local, documented `#[expect(...)]` attributes, not crate-wide suppressions.
 - Set `RUSTFLAGS` and `RUSTDOCFLAGS` to `-D warnings`, as CI does. In POSIX shells, prefix commands with `RUSTFLAGS='-D warnings' RUSTDOCFLAGS='-D warnings'`. In PowerShell, set `$env:RUSTFLAGS = '-D warnings'` and `$env:RUSTDOCFLAGS = '-D warnings'` first.
 
-- The package is Git-only and depends on unpublished package tools. `cargo package --list` verifies the source inventory, including embedded views.
-- Creating a crates.io archive is unsupported because Cargo removes Git dependency sources from that archive. Do not publish this crate to crates.io.
+- `cargo package --list` verifies the source inventory, including embedded views.
+- Version 0.1.0 and package-tools 0.1.0 are published on crates.io. Run `cargo package --locked` to verify a registry archive without publishing it.
 
 - README.md and all Markdown pages in docs/ participate in rustdoc tests. Setup lines prefixed with `# ` compile and execute but are hidden in rendered rustdoc. Assertions check the examples' results.
 

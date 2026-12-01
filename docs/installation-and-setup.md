@@ -6,11 +6,11 @@ weight: 3
 - Use Rust 1.99+, `laravel-rust =0.1.0`, and the framework's Tokio runtime.
 - Install Chrome for local capture. Remote CDP and Cloudflare capture do not need a local browser.
 
-Use a neighboring checkout, or pin the Git repository to an immutable revision:
+Install version 0.1.0 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-og-image = { path = "../laravel-og-image-rust" }
+spatie-laravel-og-image = "0.1.0"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
 ```
 
