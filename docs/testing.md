@@ -14,11 +14,13 @@ cargo doc --locked --no-deps --all-features
 cargo package --list --locked --allow-dirty
 ```
 
-Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+- Clippy enables both `all` and `pedantic`. Exceptions are local, documented `#[expect(...)]` attributes, not crate-wide suppressions.
+- Set `RUSTFLAGS` and `RUSTDOCFLAGS` to `-D warnings`, as CI does. In POSIX shells, prefix commands with `RUSTFLAGS='-D warnings' RUSTDOCFLAGS='-D warnings'`. In PowerShell, set `$env:RUSTFLAGS = '-D warnings'` and `$env:RUSTDOCFLAGS = '-D warnings'` first.
 
-The package is Git-only and depends on package tools that are not published to crates.io. `cargo package --list` verifies the source inventory, including embedded views. Creating a crates.io archive is unsupported because Cargo removes Git dependency sources from that archive. Do not publish this crate to crates.io.
+- The package is Git-only and depends on unpublished package tools. `cargo package --list` verifies the source inventory, including embedded views.
+- Creating a crates.io archive is unsupported because Cargo removes Git dependency sources from that archive. Do not publish this crate to crates.io.
 
-README.md and all Markdown pages in docs/ participate in rustdoc tests. Setup lines prefixed with `# ` compile and execute but are hidden in rendered rustdoc. Assertions check the examples' results.
+- README.md and all Markdown pages in docs/ participate in rustdoc tests. Setup lines prefixed with `# ` compile and execute but are hidden in rendered rustdoc. Assertions check the examples' results.
 
 Check the minimum supported Rust version:
 
@@ -37,9 +39,13 @@ cargo audit
 
 CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks on Linux. An audit requires access to the RustSec advisory database.
 
-The integration suite uses the actual framework. `#[laravel::test]` cases replace a configured S3 disk with `storage::fake`, intercept Cloudflare and page requests with `http::client::fake().prevent_stray_requests()`, and inspect dispatch with `queue::fake`. They execute both supplied jobs and an application-defined job with custom queue/connection options through `app.job(...)`. These tests never contact Cloudflare or object storage. Additional local transport fixtures cover HTTP encoding; the optional Chrome test uses a real local disk.
+- `#[laravel::test]` cases use `storage::fake` for the configured S3 disk, `http::client::fake().prevent_stray_requests()` for Cloudflare and page requests, and `queue::fake` for dispatch. They never contact Cloudflare or object storage.
+- `app.job(...)` executes both supplied jobs and an application-defined job with custom queue/connection options. Job payloads serialize and restore through the framework runner, without a Redis/database worker daemon.
+- Local transport fixtures cover HTTP encoding; the optional Chrome test uses a real local disk.
 
-The suite covers native provider defaults and application overrides, view escaping, direct URLs, previews, fallback precedence, response filtering, command outcomes, shared throttling, pending-lock release, invalid provider output, cache expiry and image streaming. Job tests serialize and restore payloads through the framework runner; they do not run a Redis/database worker daemon or a real S3 service. CI fetches public Git dependencies anonymously, or uses `SPATIE_GITHUB_TOKEN` if configured.
+- Coverage includes provider defaults and overrides, view escaping, direct URLs, previews, fallback precedence, response filtering, commands, throttling, pending-lock release, invalid provider output, cache expiry, and streaming.
+- Error tests check malformed filenames, numeric attribute sources, wrong output dimensions, and zero or invalid `Retry-After` headers.
+- CI fetches public Git dependencies anonymously, or uses `SPATIE_GITHUB_TOKEN` if configured.
 
 Real Chrome capture is explicit and runs in Linux CI. Run it locally with:
 

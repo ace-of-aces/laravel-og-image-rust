@@ -120,7 +120,7 @@ async fn provider_environment_defaults_yield_to_application_typed_config(_app: A
                 .image
                 .unwrap();
             assert!(image.url.path().starts_with("/cards/"));
-            assert!(image.filename.ends_with(".webp"));
+            assert_eq!(image.filename.rsplit_once('.').unwrap().1, "webp");
             let queue = laravel::queue::fake();
             service.enqueue(&image.filename).await.unwrap();
             let pushed = queue.pushed::<GenerateOgImageJob>();

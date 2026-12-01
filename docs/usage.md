@@ -5,7 +5,8 @@ weight: 4
 
 ## Prepare a page
 
-Templates contain trusted HTML. Escape any user-supplied text before inserting it. The default settings are 1200 × 630 CSS pixels, 2× device scale, and JPEG with the provider's default quality.
+- Templates contain trusted HTML. Escape user-supplied text before inserting it.
+- Defaults are 1200 × 630 CSS pixels, 2× device scale, and JPEG with the provider's default quality.
 
 ```rust
 use spatie_og_image::Template;
@@ -36,11 +37,15 @@ Ok(page.html)
 # }
 ```
 
-The fallback template is inserted before the closing body tag only when the page has no `template[data-og-image]`. A fragment without a body tag is left unchanged. This template is unrelated to `Config::fallback_url`, the image sent while a queued capture is pending. A page with neither a template nor a fallback remains unchanged.
+- The fallback template is inserted before the closing body tag only when the page has no `template[data-og-image]`.
+- A fragment without a body tag is left unchanged, as is a page with neither a template nor a fallback.
+- `Config::fallback_url` is separate. It supplies the image redirect while a queued capture is pending.
 
 ## Views and existing images
 
-Render application views using `Template::view(laravel::view::view("og-image.post", data))?`. The framework escapes data according to the view engine. Output is rendered once, so user text containing `{{ expression }}` or `@each` is not interpreted a second time. Pass `.options(...)` to override capture settings as with inline templates.
+- Render application views using `Template::view(laravel::view::view("og-image.post", data))?`.
+- The framework escapes data according to the view engine. Output is rendered once, so user text containing `{{ expression }}` or `@each` is not interpreted a second time.
+- Pass `.options(...)` to override capture settings as with inline templates.
 
 Use a direct URL when an image already exists:
 
@@ -51,13 +56,18 @@ let template = Template::url("https://cdn.example.test/card.png?a=1&b=2")?.rende
 # Ok::<(), spatie_og_image::Error>(())
 ```
 
-Preparation writes social tags for that URL without caching generation metadata or creating an `Image`. It also prevents fallback injection. URLs must use HTTP(S) without credentials. Only the first matching OG template is used.
+- Direct URLs write social tags without caching generation metadata or creating an `Image`. They prevent fallback injection.
+- URLs must use HTTP(S) without credentials. Only the first matching OG template is used.
 
-The package screenshot wrapper is a native namespaced view, `og-image::screenshot`. Override it using the framework's view namespace registration, or use the rendering hook below.
+- Override the native screenshot wrapper, `og-image::screenshot`, using view namespace registration or the rendering hook below.
 
-Pass the actual request URL to `prepare`. Adding `?ogimage` to that URL selects preview mode; existing query parameters are preserved in metadata. A different preview parameter can be configured. The first matching template wins, regardless of attribute order or quoting. Dimensions, scale, format, and quality can be overridden with `Template::options(ImageOptions { ... })`. PNG does not accept quality. Width and height must be 1–8192, scale 1–3, and the output must not exceed 64 million pixels.
+## Preview and image settings
 
-Preparation replaces existing `og:image`, `twitter:image`, and `twitter:card` meta tags. It parses and serializes HTML, so insignificant quoting and attribute formatting can change. It retains an immutable preview snapshot in private cache storage. The snapshot uses the page URL as its base for relative assets. Keep draft pages and their caches private; an image URL is not an authorization mechanism.
+- Pass the actual request URL to `prepare`. Adding `?ogimage` selects preview mode. Existing query parameters remain in metadata; the preview parameter name is configurable.
+- The first matching template wins, regardless of attribute order or quoting.
+- Override dimensions, scale, format, and quality with `Template::options(ImageOptions { ... })`. PNG does not accept quality. Width and height must be 1–8192, scale 1–3, and output must not exceed 64 million pixels.
+- Preparation replaces `og:image`, `twitter:image`, and `twitter:card` tags. Parsing and serializing HTML can change insignificant quoting and attribute formatting.
+- The cached snapshot is immutable and uses the page URL as its base for relative assets. Keep draft pages and their caches private; an image URL is not an authorization mechanism.
 
 ## Capture providers
 
@@ -74,7 +84,8 @@ let remote = BrowsershotCapture::new()
 # let _ = (local, remote);
 ```
 
-Keep Chrome's sandbox enabled. Only explicitly opt out for a trusted disposable environment that cannot support it. Capture dimensions and encoding are applied after your callback. Include a revision in template markup when changing other browser settings that affect rendering.
+- Keep Chrome's sandbox enabled. Only opt out for a trusted disposable environment that cannot support it.
+- Capture dimensions and encoding are applied after your callback. Include a revision in template markup when changing other browser settings that affect rendering.
 
 Cloudflare Browser Run uses its account-scoped HTTP screenshot API:
 
@@ -91,13 +102,18 @@ let service = OgImage::new(config, CloudflareCapture::new(&account, token)?)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-The token is redacted in Debug output. The package does not log provider response bodies, which may echo private HTML. HTTP 429, provider error code 2001, rate-limit messages, time-limit messages, and 5xx responses return `Error::RetryAfter`. The jobs release for that delay without counting an ordinary error. Rate limits default to 60 seconds and time limits to one hour; numeric `Retry-After` overrides the delay. Other HTTP failures retain their status but omit the raw provider body. Transport/browser failures use the job's ordinary retry policy.
+- Debug output redacts the token. Provider response bodies are not logged because they may echo private HTML.
+- HTTP 429, provider code 2001, rate-limit messages, time-limit messages, and 5xx responses return `Error::RetryAfter`. Jobs release for that delay without counting an ordinary error.
+- Rate-limit retries default to 60 seconds and time-limit retries to one hour. Numeric `Retry-After` overrides the delay, with a minimum of one second. Invalid headers use the default delay.
+- Other HTTP failures retain their status but omit the response body. Transport/browser failures use the job's ordinary retry policy.
 
-Both providers capture the cached snapshot, not the current contents of the page URL. Successful generation validates image encoding and dimensions before writing to the framework disk. Cloudflare has a 90-second request timeout; Browsershot capture has a 90-second timeout. A provider that returns HTML or an image at the wrong size does not populate storage.
+- Both providers capture the cached snapshot, not the current contents of the page URL, with a 90-second capture timeout.
+- Generation validates encoding, dimensions, and decoding before writing to the framework disk. HTML, corrupt images, and images at the wrong size do not populate storage.
 
 ## Generate ahead of time
 
-For an already prepared image, call `service.enqueue(&image.filename).await?` or `service.generate(&image.filename).await?`. The latter captures synchronously within the async operation and returns capture errors to the caller.
+- Call `service.enqueue(&image.filename).await?` to queue an already prepared image.
+- Call `service.generate(&image.filename).await?` to wait for capture inside the async operation and receive errors directly.
 
 To discover a template from a trusted page URL:
 
@@ -111,17 +127,23 @@ GenerateOgImageForUrlJob {
 # Ok(()) }
 ```
 
-`generate_for_url` fetches the page, requires a successful HTTP status, discovers its first template, and generates it. The URL job and cached-image job share the service's capture limiter and distributed generation locks. The URL job itself is not unique because the URL's contents can change. Its image capture is idempotent once the content-hashed file exists. Metadata can be inspected with `service.metadata(&filename).await?`.
+- `generate_for_url` fetches the page, requires a successful HTTP status, discovers its first template, and generates it.
+- Both jobs share the capture limiter and distributed generation locks. The URL job is not unique because page contents can change. Capture does not repeat once the content-hashed file exists.
+- Inspect metadata with `service.metadata(&filename).await?`.
 
-Do not accept arbitrary visitor URLs or HTML. Page fetches, redirects, stylesheets, images, scripts, and browser navigation can reach private networks or run scripts. Restrict generation to trusted application content and enforce network egress policy outside this package. Fingerprint assets and include rendered template revisions when making changes that should invalidate an image.
+- Do not accept arbitrary visitor URLs or HTML. Page fetches, redirects, stylesheets, images, scripts, and browser navigation can reach private networks or run scripts.
+- Restrict generation to trusted application content and enforce network egress policy outside this package.
+- Fingerprint assets and include template revisions when changes should invalidate an image.
 
 ## Responses and storage
 
-Successful image responses stream from any configured framework disk with the correct MIME type, `Content-Length`, `X-Content-Type-Options: nosniff`, and `Cache-Control: public, max-age=86400, immutable`. Setting `max_age` to zero sends `no-store`.
+- Successful responses stream from the framework disk with the correct MIME type, `Content-Length`, `X-Content-Type-Options: nosniff`, and `Cache-Control: public, max-age=86400, immutable`.
+- Set `max_age` to zero for `no-store`.
 
-Missing stored files with cached metadata enqueue one job per filename. The fallback is a 302 redirect with `Cache-Control: no-store` and `Retry-After: 60`; without a configured fallback URL it is an empty 503 with the same headers. Malformed names and missing/expired metadata return 404. Storage or dispatch failures propagate rather than masquerading as a missing image. Stored images remain available after metadata expires.
+- Missing files with cached metadata enqueue one job per filename. Pending responses are a 302 redirect to the fallback URL, or an empty 503 without a fallback. Both send `Cache-Control: no-store` and `Retry-After: 60`.
+- Malformed names and missing/expired metadata return 404. Storage and dispatch failures propagate. Stored images remain available after metadata expires.
 
-No storage backend URL is exposed. Set a lifecycle policy on your image directory or bucket when old content-hashed files should be removed; cache expiration does not delete images.
+- Storage backend URLs are never exposed. Use a directory or bucket lifecycle policy to remove old content-hashed files; cache expiration does not delete images.
 
 ## Commands
 
@@ -161,6 +183,24 @@ let application = Application::configure()
 - `response_using` replaces image serving. Call `service.default_response(...)` from the hook to decorate default behavior without recursion.
 - `dispatch_using` replaces the dispatch operation. Dispatch your own native `#[job]` type, or set native `on_queue` / `on_connection` options on the supplied job. Await the dispatch and propagate its errors so uniqueness is released if dispatch fails.
 
-For queue or connection changes alone, set `Config::queue` and `Config::queue_connection`; no custom type is needed. Directly dispatched `GenerateOgImageForUrlJob` values accept the framework's dispatch options themselves.
+- For queue or connection changes alone, set `Config::queue` and `Config::queue_connection`. No custom type is needed.
+- Directly dispatched `GenerateOgImageForUrlJob` values accept the framework's dispatch options.
 
-A custom generation job can store the supplied `filename` and `owner` fields in its payload, then delegate to `GenerateOgImageJob { filename, owner }.run(&service, attempt).await` in its handler. Call `release_pending().await` from its native `failed` hook. This preserves the standard rate-limit release policy and uniqueness across retries. The custom type owns its native job attributes, timeout, retry policy and middleware. The package has no database models to replace.
+- Custom generation jobs store the supplied `filename` and `owner`, then call `GenerateOgImageJob { filename, owner }.run(&service, attempt).await` in their handler.
+- Call `release_pending().await` from the custom job's native `failed` hook to preserve uniqueness across retries and release it on terminal failure.
+- The custom type owns its job attributes, timeout, retry policy and middleware. There are no database models to replace.
+
+## Handle errors
+
+- Operations return the package's `Error`, which implements `std::error::Error`.
+- `Url`, `Attribute`, and `Image` retain their original parsing or decoding errors. `ImageEncoding` and `ImageDimensions` identify provider responses with the wrong format or size.
+- `Provider { status }` never contains the provider body. Match the status rather than parsing a message.
+- `NotFound` covers malformed filenames consistently across metadata, enqueueing, and generation. A valid filename without cached metadata returns `Ok(None)` from `metadata`.
+- Supplied jobs already handle `RetryAfter`. Custom capture callers must apply their shared limiter and retry policy.
+
+```rust
+use spatie_og_image::{Error, Template};
+
+let error = Template::url("not an absolute URL").unwrap_err();
+assert!(matches!(error, Error::Url(_)));
+```

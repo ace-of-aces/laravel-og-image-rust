@@ -18,7 +18,7 @@ name = "spatie_og_image"
 
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja"] }
-spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f5a00d0986f79b9270a9269739f67baa942b23e1" }
+spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f6bd3392e3376617a7835b898d9b4daeae54bf55" }
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 spatie-browsershot = "=1.0.1"
@@ -40,6 +40,10 @@ tiny_http = "0.12"
 unsafe_code = "forbid"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
 
 [profile.release]
 lto = "thin"

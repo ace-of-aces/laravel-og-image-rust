@@ -27,6 +27,10 @@ impl GenerateOgImageJob {
 
 impl GenerateOgImageJob {
     /// Execute generation with the standard release/retry policy from a custom native job.
+    ///
+    /// # Errors
+    /// Returns capture, cache, and storage errors. Throttling releases the job instead;
+    /// missing metadata releases its pending lock and completes successfully.
     pub async fn run(self, service: &OgImage, attempt: &Attempt) -> laravel::Result<()> {
         let result = service.generate(&self.filename).await;
         if release_retry(&result, attempt) {
@@ -42,6 +46,9 @@ impl GenerateOgImageJob {
     }
 
     /// Release uniqueness on terminal failure. Safe to call after an earlier release.
+    ///
+    /// # Errors
+    /// Returns cache errors when restoring or releasing the pending lock fails.
     pub async fn release_pending(&self) -> laravel::Result<()> {
         cache::restore_lock(&OgImage::pending_key(&self.filename), &self.owner)?
             .release()
@@ -69,17 +76,9 @@ impl GenerateOgImageForUrlJob {
 }
 
 fn release_retry(result: &Result<(), Error>, attempt: &Attempt) -> bool {
-    let Err(error) = result else {
+    let Err(Error::RetryAfter(delay)) = result else {
         return false;
     };
-    let retry = match error {
-        Error::RetryAfter(delay) => Some(*delay),
-        _ => None,
-    };
-    if let Some(delay) = retry {
-        attempt.release(delay);
-        true
-    } else {
-        false
-    }
+    attempt.release(*delay);
+    true
 }
