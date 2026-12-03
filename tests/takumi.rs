@@ -200,7 +200,8 @@ async fn does_not_fetch_fragment_only_references(_app: Application) {
 async fn loads_linked_stylesheets_fonts_and_images_from_the_page_origin(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     // Font and image URLs in a linked stylesheet resolve against the stylesheet, not the page.
-    let css = "@font-face { font-family: Fixture; src: url(../fonts/space-mono.woff2) format('woff2') }\n.badge { background-image: url(\"badge.png\") }";
+    // A byte order mark must not break the first rule.
+    let css = "\u{feff}@font-face { font-family: Fixture; src: url(../fonts/space-mono.woff2) format('woff2') }\n.badge { background-image: url(\"badge.png\") }";
     let http = client::fake()
         .prevent_stray_requests()
         .with(

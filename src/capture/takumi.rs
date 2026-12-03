@@ -105,7 +105,9 @@ impl TakumiCapture {
         let sheets = try_join_all(parsed.links.iter().map(|link| async {
             let url = assets.resolve(&link.href)?;
             let bytes = fetch(&url).await?;
-            Ok::<_, Error>(rebase(&String::from_utf8_lossy(&bytes), &url))
+            // Decoding CSS drops a byte order mark, which would otherwise start the first selector.
+            let css = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+            Ok::<_, Error>(rebase(&String::from_utf8_lossy(css), &url))
         }))
         .await?;
         let mut sheets = sheets.into_iter();
