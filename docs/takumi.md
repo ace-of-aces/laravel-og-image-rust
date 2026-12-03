@@ -52,7 +52,7 @@ let application = Application::configure()
 - Templates, previews, hashing, queues, storage and responses work as with the browser backends. Takumi renders the same cached snapshot, so the preview parameter still shows the template's HTML.
 - Transparent areas are painted white, as a browser paints the page behind the document, in every format.
 - Image URLs hash the snapshot and image settings, not the backend. Images generated before you switch backends stay in use. Run `og-image:clear` to render them again.
-- Rendering runs on Tokio's blocking thread pool and is CPU-bound. The optional shared rate limit and the job retry policy apply as usual.
+- Parsing, decoding and rendering are CPU-bound and run on Tokio's blocking thread pool. Assets download on the async runtime. The optional shared rate limit and the job retry policy apply as usual.
 
 ## Fonts
 
