@@ -77,7 +77,7 @@ To load assets safely:
 - A stylesheet from another origin is skipped with a `tracing` warning, since the snapshot includes the page's whole head. A font or image from another origin fails the capture, and is never requested.
 - Redirects are not followed. Each download is limited to 16 MiB and fails when the server sends nothing for 30 seconds.
 - Downloading and rendering together are limited to 90 seconds, as for the browser backends. A capture that takes longer fails with `Error::Timeout`.
-- A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its images, or with text whose `@font-face` sources all failed.
+- A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. A download that cannot connect or stalls fails with `Error::Framework`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its images, or with text whose `@font-face` sources all failed.
 - Allow a font service's file origin as well as its stylesheet origin. Google Fonts needs `https://fonts.googleapis.com` and `https://fonts.gstatic.com`. Bunny Fonts serves both from `https://fonts.bunny.net`.
 - `@import` rules are not loaded. Link each stylesheet from the head instead.
 
