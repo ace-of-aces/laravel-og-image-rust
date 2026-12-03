@@ -4,7 +4,10 @@ use futures_util::{
     StreamExt,
     future::{join_all, try_join_all},
 };
-use laravel::{http::client, time::ToSpan};
+use laravel::{
+    http::client::{self, Client},
+    time::ToSpan,
+};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
@@ -34,6 +37,7 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(90);
 pub struct TakumiCapture {
     fonts: Fonts,
     origins: Vec<Origin>,
+    client: Client,
 }
 
 impl fmt::Debug for TakumiCapture {
@@ -61,6 +65,13 @@ impl TakumiCapture {
         Self {
             fonts: Fonts::default(),
             origins: Vec::new(),
+            // One client shares its connections across captures and clones. A response's timeout
+            // limits each wait for more of its body; the capture limits the total.
+            client: Client::new()
+                .timeout(30.seconds())
+                .configure_transport(|transport| {
+                    transport.redirect(client::reqwest::redirect::Policy::none())
+                }),
         }
     }
 
@@ -100,7 +111,11 @@ impl TakumiCapture {
         };
         let mut origins = self.origins.clone();
         origins.push(metadata.page_url.origin());
-        let assets = Assets { base, origins };
+        let assets = Assets {
+            base,
+            origins,
+            client: &self.client,
+        };
 
         let sheets = try_join_all(parsed.links.iter().map(|link| async {
             // The snapshot carries the page's whole head, so a stylesheet the card may not use,
@@ -116,7 +131,7 @@ impl TakumiCapture {
                     return Ok(None);
                 }
             };
-            let bytes = fetch(&url).await?;
+            let bytes = assets.fetch(&url).await?;
             // Decoding CSS drops a byte order mark, which would otherwise start the first selector.
             let css = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
             Ok::<_, Error>(Some(rebase(&String::from_utf8_lossy(css), &url)))
@@ -252,12 +267,13 @@ fn report(page_url: &Url, needs: &RenderNeeds) {
 }
 
 /// Where a snapshot's assets resolve and which origins they may load from.
-struct Assets {
+struct Assets<'c> {
     base: Url,
     origins: Vec<Origin>,
+    client: &'c Client,
 }
 
-impl Assets {
+impl Assets<'_> {
     fn resolve(&self, reference: &str) -> Result<Url, Error> {
         let url = self.base.join(reference.trim())?;
         if !matches!(url.scheme(), "http" | "https")
@@ -285,40 +301,37 @@ impl Assets {
                 .map(|(bytes, _)| bytes)
                 .ok_or_else(|| Error::Invalid("invalid data: URL asset".into()));
         }
-        fetch(&self.resolve(reference)?).await
+        self.fetch(&self.resolve(reference)?).await
     }
-}
 
-/// Download an asset without following redirects, which could leave the allowed origins.
-/// The request fails when the server sends nothing for 30 seconds; the capture limits the total.
-async fn fetch(url: &Url) -> Result<Vec<u8>, Error> {
-    let response = client::get(url.as_str())
-        .timeout(30.seconds())
-        .configure_transport(|transport| {
-            transport.redirect(client::reqwest::redirect::Policy::none())
-        })
-        .stream()
-        .await
-        .map_err(|error| Error::Framework(error.into()))?;
-    if !response.successful() {
-        return Err(Error::Asset {
-            url: url.clone(),
-            status: response.status().as_u16(),
-        });
-    }
-    let mut bytes = Vec::new();
-    let mut chunks = response.chunks();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk.map_err(|error| Error::Framework(error.into()))?;
-        if bytes.len() + chunk.len() > MAX_ASSET_BYTES {
-            return Err(Error::Invalid(format!(
-                "asset {url} is larger than {} MiB",
-                MAX_ASSET_BYTES / 1024 / 1024
-            )));
+    /// Download an asset without following redirects, which could leave the allowed origins.
+    async fn fetch(&self, url: &Url) -> Result<Vec<u8>, Error> {
+        let response = self
+            .client
+            .get(url.as_str())
+            .stream()
+            .await
+            .map_err(|error| Error::Framework(error.into()))?;
+        if !response.successful() {
+            return Err(Error::Asset {
+                url: url.clone(),
+                status: response.status().as_u16(),
+            });
         }
-        bytes.extend_from_slice(&chunk);
+        let mut bytes = Vec::new();
+        let mut chunks = response.chunks();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|error| Error::Framework(error.into()))?;
+            if bytes.len() + chunk.len() > MAX_ASSET_BYTES {
+                return Err(Error::Invalid(format!(
+                    "asset {url} is larger than {} MiB",
+                    MAX_ASSET_BYTES / 1024 / 1024
+                )));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
-    Ok(bytes)
 }
 
 /// A linked stylesheet with its relative `url()`s made absolute against its own URL.
