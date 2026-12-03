@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fmt, mem,
     sync::Arc,
+    time::Duration,
 };
 use takumi::prelude::{
     Bitmap, FontResource, FontSource, Fonts, FromHtmlOptions, ImageSource, Node, OutputFormat,
@@ -16,6 +17,9 @@ use url::{Origin, Url};
 
 /// The largest stylesheet, font, or image a render downloads.
 const MAX_ASSET_BYTES: usize = 16 * 1024 * 1024;
+
+/// The time limit for downloading assets and rendering, as for the browser backends.
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// In-process HTML and CSS rendering with [Takumi](https://takumi.kane.tw), without a browser.
 ///
@@ -79,6 +83,12 @@ impl TakumiCapture {
     }
 
     pub(super) async fn capture(&self, metadata: &GenerationMetadata) -> Result<Vec<u8>, Error> {
+        tokio::time::timeout(CAPTURE_TIMEOUT, self.render(metadata))
+            .await
+            .map_err(|_| Error::Timeout(CAPTURE_TIMEOUT))?
+    }
+
+    async fn render(&self, metadata: &GenerationMetadata) -> Result<Vec<u8>, Error> {
         let parsed =
             takumi::parse_html(&metadata.html, FromHtmlOptions::default()).map_err(render_error)?;
         let base = match &parsed.base_href {
@@ -246,6 +256,7 @@ impl Assets {
 }
 
 /// Download an asset without following redirects, which could leave the allowed origins.
+/// The request fails when the server sends nothing for 30 seconds; the capture limits the total.
 async fn fetch(url: &Url) -> Result<Vec<u8>, Error> {
     let response = client::get(url.as_str())
         .timeout(30.seconds())

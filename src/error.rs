@@ -59,6 +59,9 @@ pub enum Error {
     /// An in-process renderer could not parse, lay out, draw, or encode the snapshot, or decode one of its fonts or images.
     #[error("rendering failed: {0}")]
     Render(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// An in-process capture did not finish downloading its assets and rendering within this limit.
+    #[error("capture did not finish within {0:?}")]
+    Timeout(Duration),
     /// A stylesheet, font, or image the snapshot loads answered without a successful response.
     /// Redirects are not followed.
     #[error("asset {url} returned HTTP {status}")]

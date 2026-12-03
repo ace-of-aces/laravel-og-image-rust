@@ -74,7 +74,8 @@ Takumi does not fetch anything itself. The capture loads what the snapshot refer
 To load assets safely:
 
 - Assets load only from the page URL's origin and from origins added with `allow_origin(...)`. Other URLs fail the capture before any request is sent.
-- Redirects are not followed. Each download times out after 30 seconds and is limited to 16 MiB.
+- Redirects are not followed. Each download is limited to 16 MiB and fails when the server sends nothing for 30 seconds.
+- Downloading and rendering together are limited to 90 seconds, as for the browser backends. A capture that takes longer fails with `Error::Timeout`.
 - A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its fonts or images.
 - Allow a font service's file origin as well as its stylesheet origin. Google Fonts needs `https://fonts.googleapis.com` and `https://fonts.gstatic.com`. Bunny Fonts serves both from `https://fonts.bunny.net`.
 - `@import` rules are not loaded. Link each stylesheet from the head instead.
