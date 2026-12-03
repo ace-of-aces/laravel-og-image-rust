@@ -17,8 +17,9 @@ use std::{
 };
 use takumi::prelude::{
     Bitmap, FontResource, FontSource, Fonts, FromHtmlOptions, ImageSource, Node, OutputFormat,
-    Quality, RenderNeeds, RenderOptions, StyleSheet, Viewport,
+    ParsedHtml, Quality, RenderNeeds, RenderOptions, StyleSheet, Viewport,
 };
+use tokio::task::spawn_blocking;
 use url::{Origin, Url};
 
 /// The largest stylesheet, font, or image a render downloads.
@@ -103,8 +104,11 @@ impl TakumiCapture {
     }
 
     async fn render(&self, metadata: &GenerationMetadata) -> Result<Vec<u8>, Error> {
-        let parsed =
-            takumi::parse_html(&metadata.html, FromHtmlOptions::default()).map_err(render_error)?;
+        // Parsing, decoding and rendering are CPU-bound, so they run off the async runtime.
+        let html = metadata.html.clone();
+        let parsed = spawn_blocking(move || takumi::parse_html(&html, FromHtmlOptions::default()))
+            .await?
+            .map_err(render_error)?;
         let base = match &parsed.base_href {
             Some(href) => metadata.page_url.join(href)?,
             None => metadata.page_url.clone(),
@@ -132,19 +136,12 @@ impl TakumiCapture {
                 }
             };
             let bytes = assets.fetch(&url).await?;
-            // Decoding CSS drops a byte order mark, which would otherwise start the first selector.
-            let css = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-            Ok::<_, Error>(Some(rebase(&String::from_utf8_lossy(css), &url)))
+            Ok::<_, Error>(Some((url, bytes)))
         }))
         .await?;
-        let mut sheets = sheets.into_iter();
-        let css = parsed.css_with_links(|_| sheets.next().flatten());
-
-        let document = Arc::new(Document {
-            node: parsed.node,
-            stylesheet: Arc::new(StyleSheet::parse_owned_list_loosy(css)),
-            viewport: viewport(&metadata.options),
-        });
+        let viewport = viewport(&metadata.options);
+        let document =
+            Arc::new(spawn_blocking(move || Document::new(parsed, sheets, viewport)).await?);
         let mut fonts = self.fonts.clone();
         let mut images = HashMap::new();
         let mut requested = HashSet::new();
@@ -173,29 +170,27 @@ impl TakumiCapture {
                 }
                 break;
             }
-            let font_files = join_all(font_urls.iter().map(|url| assets.load(url))).await;
-            for (url, bytes) in font_urls.into_iter().zip(font_files) {
-                let loaded = bytes.and_then(|bytes| {
-                    fonts
-                        .load_font_file(url.as_str(), FontSource::from(bytes))
-                        .map_err(|error| decode_error(&url, error))
-                });
-                // The rule moves on to its next source, which the next round loads.
-                if let Err(error) = loaded {
-                    fonts = fonts.with_failed_font_files(std::slice::from_ref(&url));
-                    font_failures.push(error);
-                }
-            }
-            let image_files = try_join_all(image_urls.iter().map(|url| assets.load(url))).await?;
-            for (url, bytes) in image_urls.into_iter().zip(image_files) {
-                let image =
-                    ImageSource::from_bytes(&bytes).map_err(|error| decode_error(&url, error))?;
-                images.insert(Arc::from(url), image);
-            }
+            let (font_files, image_files) = futures_util::join!(
+                join_all(font_urls.iter().map(|url| assets.load(url))),
+                try_join_all(image_urls.iter().map(|url| assets.load(url))),
+            );
+            let image_files = image_files?;
+            let failures;
+            let decoded;
+            (fonts, failures, decoded) = spawn_blocking(move || {
+                decode(
+                    fonts,
+                    font_urls.into_iter().zip(font_files),
+                    image_urls.into_iter().zip(image_files),
+                )
+            })
+            .await?;
+            font_failures.extend(failures);
+            images.extend(decoded?);
         }
 
         let format = output_format(&metadata.options);
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let bitmap = takumi::render(document.options(&fonts, images)).map_err(render_error)?;
             let bitmap = on_white(bitmap);
             let mut bytes = Vec::new();
@@ -206,6 +201,43 @@ impl TakumiCapture {
     }
 }
 
+type Decoded = (
+    Fonts,
+    Vec<Error>,
+    Result<Vec<(Arc<str>, ImageSource)>, Error>,
+);
+
+/// Loads one round's downloaded font files and decodes its images.
+///
+/// A font file that failed to download or decode is marked as failed, so its rule moves on to
+/// its next source, which the next round loads. An image that fails fails the capture.
+fn decode(
+    mut fonts: Fonts,
+    font_files: impl Iterator<Item = (String, Result<Vec<u8>, Error>)>,
+    image_files: impl Iterator<Item = (String, Vec<u8>)>,
+) -> Decoded {
+    let mut failures = Vec::new();
+    for (url, bytes) in font_files {
+        let loaded = bytes.and_then(|bytes| {
+            fonts
+                .load_font_file(url.as_str(), FontSource::from(bytes))
+                .map_err(|error| decode_error(&url, error))
+        });
+        if let Err(error) = loaded {
+            fonts = fonts.with_failed_font_files(std::slice::from_ref(&url));
+            failures.push(error);
+        }
+    }
+    let images = image_files
+        .map(|(url, bytes)| {
+            let image =
+                ImageSource::from_bytes(&bytes).map_err(|error| decode_error(&url, error))?;
+            Ok((Arc::from(url), image))
+        })
+        .collect();
+    (fonts, failures, images)
+}
+
 /// A parsed snapshot, ready to report what it loads or to render.
 struct Document {
     node: Node,
@@ -214,6 +246,22 @@ struct Document {
 }
 
 impl Document {
+    /// Combines the snapshot with its downloaded stylesheets, given in link order.
+    fn new(parsed: ParsedHtml, sheets: Vec<Option<(Url, Vec<u8>)>>, viewport: Viewport) -> Self {
+        let mut sheets = sheets.into_iter();
+        let css = parsed.css_with_links(|_| {
+            let (url, bytes) = sheets.next().flatten()?;
+            // Decoding CSS drops a byte order mark, which would otherwise start the first selector.
+            let css = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+            Some(rebase(&String::from_utf8_lossy(css), &url))
+        });
+        Self {
+            node: parsed.node,
+            stylesheet: Arc::new(StyleSheet::parse_owned_list_loosy(css)),
+            viewport,
+        }
+    }
+
     fn options<'f>(
         &self,
         fonts: &'f Fonts,
@@ -235,10 +283,7 @@ impl Document {
         images: &HashMap<Arc<str>, ImageSource>,
     ) -> Result<RenderNeeds, Error> {
         let (document, fonts, images) = (Arc::clone(self), fonts.clone(), images.clone());
-        Ok(
-            tokio::task::spawn_blocking(move || takumi::needs(document.options(&fonts, images)))
-                .await?,
-        )
+        Ok(spawn_blocking(move || takumi::needs(document.options(&fonts, images))).await?)
     }
 }
 
