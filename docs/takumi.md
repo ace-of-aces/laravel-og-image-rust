@@ -73,7 +73,8 @@ Takumi does not fetch anything itself. The capture loads what the snapshot refer
 
 To load assets safely:
 
-- Assets load only from the page URL's origin and from origins added with `allow_origin(...)`. Other URLs fail the capture before any request is sent.
+- Assets load only from the page URL's origin and from origins added with `allow_origin(...)`.
+- A stylesheet from another origin is skipped with a `tracing` warning, since the snapshot includes the page's whole head. A font or image from another origin fails the capture, and is never requested.
 - Redirects are not followed. Each download is limited to 16 MiB and fails when the server sends nothing for 30 seconds.
 - Downloading and rendering together are limited to 90 seconds, as for the browser backends. A capture that takes longer fails with `Error::Timeout`.
 - A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its images, or with text whose `@font-face` sources all failed.

@@ -272,6 +272,22 @@ async fn loads_allowed_origins_and_data_urls_without_other_requests(_app: Applic
 }
 
 #[laravel::test(app = application)]
+async fn skips_stylesheets_from_other_origins(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let http = client::fake().prevent_stray_requests().with(
+        "application.test/app.css",
+        client::response().body("div { background: #16a34a }"),
+    );
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    // A different host, and the page's host over another scheme, are other origins.
+    let head = "<link rel='stylesheet' href='https://cdn.other.test/banner.css'><link rel='stylesheet' href='/app.css'><link rel='stylesheet' href='http://application.test/app.css'>";
+    let card = "<div style='width:100%;height:100%'></div>";
+    let image = render(&service, &page(head, card)).await.unwrap();
+    assert_eq!(image.get_pixel(100, 50).0, GREEN);
+    http.assert_sent_count(1);
+}
+
+#[laravel::test(app = application)]
 async fn rejects_unsafe_or_failed_assets_without_storing_images(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     let _http = client::fake()
@@ -304,17 +320,6 @@ async fn rejects_unsafe_or_failed_assets_without_storing_images(_app: Applicatio
         matches!(&error, Error::Invalid(message) if message.contains("https://elsewhere.test")),
         "{error:?}"
     );
-
-    let error = render(
-        &service,
-        &page(
-            "<link rel='stylesheet' href='http://application.test/app.css'>",
-            "<h1>Scheme</h1>",
-        ),
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(error, Error::Invalid(_)), "{error:?}");
 
     for (src, expected) in [("/missing.png", 404), ("/moved.png", 302)] {
         let error = render(&service, &page("", &image(src))).await.unwrap_err();

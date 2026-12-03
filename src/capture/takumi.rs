@@ -103,15 +103,27 @@ impl TakumiCapture {
         let assets = Assets { base, origins };
 
         let sheets = try_join_all(parsed.links.iter().map(|link| async {
-            let url = assets.resolve(&link.href)?;
+            // The snapshot carries the page's whole head, so a stylesheet the card may not use,
+            // such as a cookie banner's from a CDN, is skipped rather than failing the capture.
+            let url = match assets.resolve(&link.href) {
+                Ok(url) => url,
+                Err(error) => {
+                    tracing::warn!(
+                        page = %metadata.page_url,
+                        %error,
+                        "skipped an OG image stylesheet that may not be loaded"
+                    );
+                    return Ok(None);
+                }
+            };
             let bytes = fetch(&url).await?;
             // Decoding CSS drops a byte order mark, which would otherwise start the first selector.
             let css = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-            Ok::<_, Error>(rebase(&String::from_utf8_lossy(css), &url))
+            Ok::<_, Error>(Some(rebase(&String::from_utf8_lossy(css), &url)))
         }))
         .await?;
         let mut sheets = sheets.into_iter();
-        let css = parsed.css_with_links(|_| sheets.next());
+        let css = parsed.css_with_links(|_| sheets.next().flatten());
 
         let document = Arc::new(Document {
             node: parsed.node,
