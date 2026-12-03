@@ -61,7 +61,13 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
 
 /// Render through the public service and return the stored image.
 async fn render(service: &OgImage, html: &str) -> Result<image::RgbImage, Error> {
-    let image = service.prepare(PAGE, html, None).await?.image.unwrap();
+    let bytes = render_bytes(service, PAGE, html).await?;
+    Ok(image::load_from_memory(&bytes).unwrap().to_rgb8())
+}
+
+/// Render a page at `page_url` and return the encoded image the service stored.
+async fn render_bytes(service: &OgImage, page_url: &str, html: &str) -> Result<Vec<u8>, Error> {
+    let image = service.prepare(page_url, html, None).await?.image.unwrap();
     let result = service.generate(&image.filename).await;
     let disk = storage::disk("public").unwrap();
     if let Err(error) = result {
@@ -73,7 +79,7 @@ async fn render(service: &OgImage, html: &str) -> Result<image::RgbImage, Error>
         std::fs::create_dir_all(&output).unwrap();
         std::fs::write(format!("{output}/takumi-{}", image.filename), &bytes).unwrap();
     }
-    Ok(image::load_from_memory(&bytes).unwrap().to_rgb8())
+    Ok(bytes.to_vec())
 }
 
 fn close(actual: [u8; 3], expected: [u8; 3]) -> bool {
@@ -126,6 +132,28 @@ async fn renders_requested_dimensions_scale_and_formats(_app: Application) {
         );
     }
     http.assert_nothing_sent();
+}
+
+#[laravel::test(app = application)]
+async fn applies_jpeg_and_webp_quality(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let card = "<div style='width:100%;height:100%;background:linear-gradient(90deg,#1d4ed8,#fde047)'><h1 style='margin:0;font:32px sans-serif;color:#ffffff'>Quality</h1></div>";
+    for format in [Format::Jpeg, Format::Webp] {
+        let mut sizes = Vec::new();
+        for quality in [10, 95] {
+            let service = service(
+                options(format, 1, Some(quality)),
+                TakumiCapture::new().font(FONT).unwrap(),
+            );
+            sizes.push(
+                render_bytes(&service, PAGE, &page("", card))
+                    .await
+                    .unwrap()
+                    .len(),
+            );
+        }
+        assert!(sizes[0] < sizes[1], "{format:?}: {sizes:?}");
+    }
 }
 
 #[laravel::test(app = application)]
@@ -269,6 +297,60 @@ async fn loads_allowed_origins_and_data_urls_without_other_requests(_app: Applic
     assert_eq!(image.get_pixel(50, 50).0, GREEN);
     assert!(white_pixels(&image, 100) > 20);
     http.assert_sent_count(2);
+}
+
+#[laravel::test(app = application)]
+async fn loads_data_url_fonts_without_requests(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let http = client::fake().prevent_stray_requests();
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    let head = format!(
+        "<style>@font-face {{ font-family: Fixture; src: url(data:font/woff2;base64,{}) }}</style>",
+        base64(FONT)
+    );
+    let image = render(&service, &page(&head, &split_card("Fixture")))
+        .await
+        .unwrap();
+    assert!(
+        white_pixels(&image, 100) > 20,
+        "the data: URL font was not drawn"
+    );
+    http.assert_nothing_sent();
+}
+
+/// Takumi asks for the redirecting URL only: following it could leave the allowed origins.
+/// The client's fakes never follow redirects, so this needs a real server.
+#[laravel::test(app = application)]
+async fn refuses_to_follow_asset_redirects(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", server.server_addr());
+    let target = png(GREEN);
+    let requests = std::thread::spawn(move || {
+        let mut paths = Vec::new();
+        while let Ok(Some(request)) = server.recv_timeout(std::time::Duration::from_secs(1)) {
+            paths.push(request.url().to_owned());
+            let response = if request.url() == "/moved.png" {
+                tiny_http::Response::from_data(Vec::new())
+                    .with_status_code(302)
+                    .with_header(tiny_http::Header::from_bytes("Location", "/target.png").unwrap())
+            } else {
+                tiny_http::Response::from_data(target.clone())
+            };
+            request.respond(response).unwrap();
+        }
+        paths
+    });
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    let card = "<img src='/moved.png' style='width:10px;height:10px'>";
+    let error = render_bytes(&service, &format!("{origin}/post"), &page("", card))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Asset { url, status: 302 } if url.path() == "/moved.png"),
+        "{error:?}"
+    );
+    assert_eq!(requests.join().unwrap(), ["/moved.png"]);
 }
 
 #[laravel::test(app = application)]
