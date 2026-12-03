@@ -11,7 +11,7 @@ Takumi is an optional backend. Enable the package's `takumi` feature:
 
 ```toml
 [dependencies]
-spatie-laravel-og-image = { version = "0.1.2", features = ["takumi"] }
+spatie-laravel-og-image = { version = "0.2.0", features = ["takumi"] }
 ```
 
 - Applications without the feature do not compile or link Takumi. The browser backends stay available either way.
