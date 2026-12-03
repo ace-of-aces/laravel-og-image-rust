@@ -1,6 +1,9 @@
 use crate::{Error, Format, GenerationMetadata, ImageOptions};
 use cssparser::{ParseError, Parser, Token};
-use futures_util::{StreamExt, future::try_join_all};
+use futures_util::{
+    StreamExt,
+    future::{join_all, try_join_all},
+};
 use laravel::{http::client, time::ToSpan};
 use std::{
     borrow::Cow,
@@ -116,6 +119,7 @@ impl TakumiCapture {
         let mut fonts = self.fonts.clone();
         let mut images = HashMap::new();
         let mut requested = HashSet::new();
+        let mut font_failures = Vec::new();
 
         // Loading a face's file can reveal which other faces its text falls back to.
         loop {
@@ -131,13 +135,27 @@ impl TakumiCapture {
             let image_urls = unrequested(mem::take(&mut needs.images));
             if font_urls.is_empty() && image_urls.is_empty() {
                 report(&metadata.page_url, &needs);
+                // A failed source is fine when a later one drew its text, as in a browser.
+                if needs.unresolved_families.is_empty() && needs.missing_characters.is_empty() {
+                    break;
+                }
+                if let Some(error) = font_failures.into_iter().next() {
+                    return Err(error);
+                }
                 break;
             }
-            let font_files = try_join_all(font_urls.iter().map(|url| assets.load(url))).await?;
+            let font_files = join_all(font_urls.iter().map(|url| assets.load(url))).await;
             for (url, bytes) in font_urls.into_iter().zip(font_files) {
-                fonts
-                    .load_font_file(url.as_str(), FontSource::from(bytes))
-                    .map_err(|error| decode_error(&url, error))?;
+                let loaded = bytes.and_then(|bytes| {
+                    fonts
+                        .load_font_file(url.as_str(), FontSource::from(bytes))
+                        .map_err(|error| decode_error(&url, error))
+                });
+                // The rule moves on to its next source, which the next round loads.
+                if let Err(error) = loaded {
+                    fonts = fonts.with_failed_font_files(std::slice::from_ref(&url));
+                    font_failures.push(error);
+                }
             }
             let image_files = try_join_all(image_urls.iter().map(|url| assets.load(url))).await?;
             for (url, bytes) in image_urls.into_iter().zip(image_files) {

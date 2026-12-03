@@ -157,6 +157,35 @@ async fn paints_transparent_areas_white_like_a_browser_canvas(_app: Application)
 }
 
 #[laravel::test(app = application)]
+async fn falls_back_to_the_next_font_face_source(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let css = "@font-face { font-family: Fixture; src: url(/missing.woff2) format('woff2'), url(/broken.woff2) format('woff2'), url(/space-mono.woff2) format('woff2') }";
+    let http = client::fake()
+        .prevent_stray_requests()
+        .with("application.test/missing.woff2", 404)
+        .with(
+            "application.test/broken.woff2",
+            client::response().body("not a font"),
+        )
+        .with(
+            "application.test/space-mono.woff2",
+            client::response().body(FONT),
+        );
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    let image = render(
+        &service,
+        &page(&format!("<style>{css}</style>"), &split_card("Fixture")),
+    )
+    .await
+    .unwrap();
+    assert!(
+        white_pixels(&image, 100) > 20,
+        "the last source was not drawn"
+    );
+    http.assert_sent_count(3);
+}
+
+#[laravel::test(app = application)]
 async fn does_not_fetch_fragment_only_references(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     let http = client::fake().prevent_stray_requests();
@@ -305,6 +334,21 @@ async fn rejects_unsafe_or_failed_assets_without_storing_images(_app: Applicatio
     .unwrap_err();
     assert!(matches!(error, Error::Render(_)), "{error:?}");
     assert!(error.to_string().contains("broken.woff2"), "{error}");
+
+    // With no source left to fall back to, the failed download fails the capture.
+    let error = render(
+        &service,
+        &page(
+            "<style>@font-face { font-family: Gone; src: url(/missing.png) }</style>",
+            "<h1 style='font-family:Gone'>Missing font</h1>",
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Asset { status: 404, .. }),
+        "{error:?}"
+    );
 }
 
 #[test]

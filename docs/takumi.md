@@ -60,7 +60,7 @@ Takumi reads no system fonts and bundles none. Text draws only with fonts you re
 
 - Register fonts with `font(...)`, from TTF, OTF, WOFF, or WOFF2 bytes. Embed them with `include_bytes!` so the deployed binary carries them, or read them at startup.
 - Registered families are the fallback for all text. A generic family like `sans-serif` resolves to them, as does a family no loaded face provides.
-- `@font-face` rules in the page's stylesheets load like a browser's. Only faces the text uses are downloaded, including `unicode-range` subsets.
+- `@font-face` rules in the page's stylesheets load like a browser's. Only faces the text uses are downloaded, including `unicode-range` subsets. When a source fails to download or decode, the rule falls back to its next source.
 - Register or load a font for every script your text uses, and an emoji font if titles can contain emoji. Characters no font draws are logged as a `tracing` warning and are missing from the image.
 
 ## Stylesheets, images and other assets
@@ -76,7 +76,7 @@ To load assets safely:
 - Assets load only from the page URL's origin and from origins added with `allow_origin(...)`. Other URLs fail the capture before any request is sent.
 - Redirects are not followed. Each download is limited to 16 MiB and fails when the server sends nothing for 30 seconds.
 - Downloading and rendering together are limited to 90 seconds, as for the browser backends. A capture that takes longer fails with `Error::Timeout`.
-- A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its fonts or images.
+- A missing, rejected, or unreadable asset fails the capture with `Error::Invalid`, `Error::Asset { url, status }` or `Error::Render`. Nothing is stored, and the job retries under its usual policy. An image is never stored without its images, or with text whose `@font-face` sources all failed.
 - Allow a font service's file origin as well as its stylesheet origin. Google Fonts needs `https://fonts.googleapis.com` and `https://fonts.gstatic.com`. Bunny Fonts serves both from `https://fonts.bunny.net`.
 - `@import` rules are not loaded. Link each stylesheet from the head instead.
 
