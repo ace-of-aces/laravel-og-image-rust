@@ -120,8 +120,10 @@ impl TakumiCapture {
         // Loading a face's file can reveal which other faces its text falls back to.
         loop {
             let mut needs = document.needs(&fonts, &images).await?;
+            // `url(#id)` names an element of the document, such as an SVG paint server, not a file.
             let mut unrequested = |urls: BTreeSet<String>| -> Vec<String> {
                 urls.into_iter()
+                    .filter(|url| !url.trim_start().starts_with('#'))
                     .filter(|url| requested.insert(url.clone()))
                     .collect()
             };

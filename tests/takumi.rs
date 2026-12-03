@@ -157,6 +157,17 @@ async fn paints_transparent_areas_white_like_a_browser_canvas(_app: Application)
 }
 
 #[laravel::test(app = application)]
+async fn does_not_fetch_fragment_only_references(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let http = client::fake().prevent_stray_requests();
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    let card = "<div style='width:100%;height:100%;background:#1d4ed8 url(#paint);mask-image:url(#mask)'></div>";
+    let image = render(&service, &page("", card)).await.unwrap();
+    assert_eq!(image.get_pixel(100, 50).0, BLUE);
+    http.assert_nothing_sent();
+}
+
+#[laravel::test(app = application)]
 async fn loads_linked_stylesheets_fonts_and_images_from_the_page_origin(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     // Font and image URLs in a linked stylesheet resolve against the stylesheet, not the page.
