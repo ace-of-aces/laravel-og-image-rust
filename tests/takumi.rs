@@ -129,6 +129,34 @@ async fn renders_requested_dimensions_scale_and_formats(_app: Application) {
 }
 
 #[laravel::test(app = application)]
+async fn paints_transparent_areas_white_like_a_browser_canvas(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    for format in [Format::Jpeg, Format::Png, Format::Webp] {
+        let service = service(
+            options(format, 1, None),
+            TakumiCapture::new().font(FONT).unwrap(),
+        );
+        let image = render(
+            &service,
+            &page(
+                "",
+                "<h1 style='margin:0;font:32px sans-serif;color:#1d4ed8'>OG</h1>",
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(
+            close(image.get_pixel(196, 96).0, [255, 255, 255]),
+            "{format:?}"
+        );
+        assert!(
+            close(image.get_pixel(4, 50).0, [255, 255, 255]),
+            "{format:?}"
+        );
+    }
+}
+
+#[laravel::test(app = application)]
 async fn loads_linked_stylesheets_fonts_and_images_from_the_page_origin(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     // Font and image URLs in a linked stylesheet resolve against the stylesheet, not the page.

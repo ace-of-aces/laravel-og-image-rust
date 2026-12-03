@@ -9,8 +9,8 @@ use std::{
     sync::Arc,
 };
 use takumi::prelude::{
-    FontResource, FontSource, Fonts, FromHtmlOptions, ImageSource, Node, OutputFormat, Quality,
-    RenderNeeds, RenderOptions, StyleSheet, Viewport,
+    Bitmap, FontResource, FontSource, Fonts, FromHtmlOptions, ImageSource, Node, OutputFormat,
+    Quality, RenderNeeds, RenderOptions, StyleSheet, Viewport,
 };
 use url::{Origin, Url};
 
@@ -138,6 +138,7 @@ impl TakumiCapture {
         let format = output_format(&metadata.options);
         tokio::task::spawn_blocking(move || {
             let bitmap = takumi::render(document.options(&fonts, images)).map_err(render_error)?;
+            let bitmap = on_white(bitmap);
             let mut bytes = Vec::new();
             takumi::write_image(&bitmap, &mut bytes, format).map_err(render_error)?;
             Ok(bytes)
@@ -339,6 +340,23 @@ fn push_url(output: &mut String, base: &Url, reference: &str, original: &str) {
         }
         None => output.push_str(original),
     }
+}
+
+/// The image painted over white, as a browser paints its canvas, so that transparent areas
+/// do not encode as black JPEG pixels.
+fn on_white(bitmap: Bitmap) -> Bitmap {
+    let (width, height) = (bitmap.width(), bitmap.height());
+    let mut data = bitmap.into_raw();
+    let (pixels, _) = data.as_chunks_mut::<4>();
+    for pixel in pixels {
+        let alpha = u32::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            let blended = (u32::from(*channel) * alpha + 255 * (255 - alpha) + 127) / 255;
+            *channel = u8::try_from(blended).unwrap_or(u8::MAX);
+        }
+        pixel[3] = u8::MAX;
+    }
+    Bitmap::from_raw(width, height, data).expect("blending keeps the bitmap's dimensions")
 }
 
 #[expect(
