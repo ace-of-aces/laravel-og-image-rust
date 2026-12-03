@@ -1,8 +1,10 @@
 use crate::Format;
 use std::{num::ParseIntError, time::Duration};
+use url::Url;
 
 /// Failures while preparing, capturing, or storing an image.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Invalid configuration or markup.
     #[error("invalid OG image input: {0}")]
@@ -53,6 +55,18 @@ pub enum Error {
         expected: (u32, u32),
         /// Decoded width and height in output pixels.
         actual: (u32, u32),
+    },
+    /// An in-process renderer could not parse, lay out, draw, or encode the snapshot, or decode one of its fonts or images.
+    #[error("rendering failed: {0}")]
+    Render(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A stylesheet, font, or image the snapshot loads answered without a successful response.
+    /// Redirects are not followed.
+    #[error("asset {url} returned HTTP {status}")]
+    Asset {
+        /// Resolved asset URL.
+        url: Url,
+        /// HTTP status of the response.
+        status: u16,
     },
     /// The provider returned a corrupt or incomplete image.
     #[error("capture returned an invalid image: {0}")]

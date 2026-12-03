@@ -1,6 +1,6 @@
 ---
 title: Changelog
-weight: 6
+weight: 7
 ---
 
 Version 0.1.2 retains native testing defaults and adds screenshot vendor-override coverage and setup guidance. Runtime behavior and the public API are unchanged.

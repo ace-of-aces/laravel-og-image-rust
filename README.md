@@ -1,6 +1,6 @@
 # Generate Open Graph images from HTML templates
 
-Generate Open Graph images from HTML templates using local or remote Chrome, or Cloudflare Browser Run. Queue image generation and serve the results through your application.
+Generate Open Graph images from HTML templates using local or remote Chrome, Cloudflare Browser Run, or in-process with [Takumi](https://takumi.kane.tw) behind the optional `takumi` feature. Queue image generation and serve the results through your application.
 
 ```rust
 use spatie_og_image::{Template, ImageOptions, Format};
