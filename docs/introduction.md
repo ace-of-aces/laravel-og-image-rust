@@ -14,4 +14,4 @@ Generate Open Graph images from trusted application HTML.
 - The image route never redirects to a storage backend. Both generation job types use the same optional shared screenshot limiter.
 - Capture with local or remote Chrome, Cloudflare Browser Run, or, with the optional `takumi` feature, in-process with [Takumi](takumi.md).
 
-Install [`spatie-laravel-og-image` 0.1.1 from crates.io](https://crates.io/crates/spatie-laravel-og-image). Continue with [installation](installation-and-setup.md) and [usage](usage.md).
+Install [`spatie-laravel-og-image` 0.1.4 from crates.io](https://crates.io/crates/spatie-laravel-og-image). Continue with [installation](installation-and-setup.md) and [usage](usage.md).

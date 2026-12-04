@@ -224,8 +224,8 @@ See [Laravel head metadata](https://laravel.com/rust/docs/head) for Twitter fall
 
 - Operations return the package's `Error`, which implements `std::error::Error`.
 - `Url`, `Attribute`, and `Image` retain their original parsing or decoding errors. `ImageEncoding` and `ImageDimensions` identify provider responses with the wrong format or size.
-- `Render` retains the source of an in-process rendering failure. `Asset { url, status }` identifies a stylesheet, font, or image that did not load. `Timeout` reports an in-process capture that ran past its limit.
-- `Error` and `Capture` are non-exhaustive. Match them with a wildcard arm; optional features add `Capture` variants.
+- With `takumi` enabled, `Render` retains the source of an in-process rendering failure. `Asset { url, status }` identifies a stylesheet, font, or image that did not load. `Timeout` reports an in-process capture that ran past its limit.
+- With `takumi` enabled, `Error` and `Capture` are non-exhaustive. Match them with a wildcard arm. Their existing variants and exhaustive matching remain unchanged when the feature is disabled.
 - `Provider { status }` never contains the provider body. Match the status rather than parsing a message.
 - `NotFound` covers malformed filenames consistently across metadata, enqueueing, and generation. A valid filename without cached metadata returns `Ok(None)` from `metadata`.
 - Supplied jobs already handle `RetryAfter`. Custom capture callers must apply their shared limiter and retry policy.

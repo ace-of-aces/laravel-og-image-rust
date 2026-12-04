@@ -12,7 +12,7 @@ use crate::{Error, Format, GenerationMetadata, ImageOptions};
 
 /// The available capture backends. Optional backends add variants when their Cargo feature is enabled.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
+#[cfg_attr(feature = "takumi", non_exhaustive)]
 pub enum Capture {
     /// Local Chrome or an explicitly configured remote CDP browser.
     Browsershot(BrowsershotCapture),

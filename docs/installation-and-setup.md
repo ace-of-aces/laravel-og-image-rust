@@ -8,11 +8,11 @@ weight: 3
 - Or enable the optional `takumi` feature to render in-process without a browser. See [Rendering with Takumi](takumi.md).
 - Enable Laravel's `minijinja` feature in your application for the bundled `.html` screenshot view. The package does not choose a view engine; raw HTML capture and a custom `render_using` action can use another engine.
 
-Install version 0.1.3 from crates.io:
+Install version 0.1.4 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-og-image = "0.1.3"
+spatie-laravel-og-image = "0.1.4"
 laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["minijinja"] }
 ```
 

@@ -56,6 +56,9 @@ jobs:
       - run: cargo doc --locked --no-deps --all-features
       - name: Verify Git source inventory
         run: cargo package --list --locked --allow-dirty
+      - name: Verify archive with Takumi and SQLite
+        if: runner.os == 'Linux'
+        run: cargo package --locked --all-features --features laravel/database-sqlite
 
   msrv:
     name: MSRV / 1.99.0

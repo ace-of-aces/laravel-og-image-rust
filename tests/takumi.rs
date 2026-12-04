@@ -370,6 +370,17 @@ async fn skips_stylesheets_from_other_origins(_app: Application) {
 }
 
 #[laravel::test(app = application)]
+async fn renders_server_html_without_executing_scripts(_app: Application) {
+    let _disk = storage::fake("public").unwrap();
+    let http = client::fake().prevent_stray_requests();
+    let service = service(options(Format::Png, 1, None), TakumiCapture::new());
+    let card = "<div id='card' style='width:100%;height:100%;background:#16a34a'></div><script src='https://elsewhere.test/script.js'></script><script>document.getElementById('card').style.background = '#dc2626';</script>";
+    let image = render(&service, &page("", card)).await.unwrap();
+    assert_eq!(image.get_pixel(100, 50).0, GREEN);
+    http.assert_nothing_sent();
+}
+
+#[laravel::test(app = application)]
 async fn rejects_unsafe_or_failed_assets_without_storing_images(_app: Application) {
     let _disk = storage::fake("public").unwrap();
     let _http = client::fake()
@@ -395,13 +406,18 @@ async fn rejects_unsafe_or_failed_assets_without_storing_images(_app: Applicatio
     );
     let image = |src: &str| format!("<img src='{src}' style='width:10px;height:10px'>");
 
-    let error = render(&service, &page("", &image("https://elsewhere.test/a.png")))
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&error, Error::Invalid(message) if message.contains("https://elsewhere.test")),
-        "{error:?}"
-    );
+    for source in [
+        "https://elsewhere.test/a.png",
+        "file:///etc/passwd",
+        "http://application.test/a.png",
+        "https://application.test:8443/a.png",
+        "https://user:secret@application.test/a.png",
+    ] {
+        let error = render(&service, &page("", &image(source)))
+            .await
+            .unwrap_err();
+        assert!(matches!(&error, Error::Invalid(_)), "{source}: {error:?}");
+    }
 
     for (src, expected) in [("/missing.png", 404), ("/moved.png", 302)] {
         let error = render(&service, &page("", &image(src))).await.unwrap_err();
